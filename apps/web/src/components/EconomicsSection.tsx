@@ -1,4 +1,5 @@
 import type { Economics, PublicConfig } from '../lib/api'
+import { useI18n } from '../lib/i18n'
 import { formatPercent } from '../lib/format'
 
 type EconomicsSectionProps = {
@@ -7,63 +8,51 @@ type EconomicsSectionProps = {
 }
 
 export function EconomicsSection({ config, economics }: EconomicsSectionProps) {
+  const { t, locale } = useI18n()
   const policy = economics ?? config?.economics ?? null
 
   return (
     <section className="section" id="economia">
       <div className="section-heading">
-        <p className="eyebrow">Economía transparente</p>
-        <h2>Todo el mundo ve el reparto antes de pagar.</h2>
-        <p>
-          El porcentaje vive en una sola política del backend. La web lo consume por API; no hay
-          copias escondidas en el frontend ni en los handlers.
-        </p>
+        <p className="eyebrow">{t('economia.eyebrow')}</p>
+        <h2>{t('economia.heading')}</h2>
+        <p>{t('economia.intro')}</p>
       </div>
 
       <div className="economics-grid">
         <article className="economics-card economics-prizes">
           <span className="economics-percent">
-            {policy ? formatPercent(policy.prizeBasisPoints) : '—'}
+            {policy ? formatPercent(policy.prizeBasisPoints, locale) : '—'}
           </span>
-          <h3>Premios</h3>
-          <p>
-            Se reparte entre el podio. El prize pool solo se promete sobre inscripciones
-            confirmadas, nunca sobre intenciones de pago.
-          </p>
+          <h3>{t('economia.premios')}</h3>
+          <p>{t('economia.premios.cuerpo')}</p>
           {policy && (
             <p className="podium">
-              Podio: {policy.podiumBasisPoints.map((points) => formatPercent(points)).join(' · ')}
+              {t('economia.podio')}{' '}
+              {policy.podiumBasisPoints.map((points) => formatPercent(points, locale)).join(' · ')}
             </p>
           )}
         </article>
 
         <article className="economics-card">
           <span className="economics-percent">
-            {policy ? formatPercent(policy.operationsBasisPoints) : '—'}
+            {policy ? formatPercent(policy.operationsBasisPoints, locale) : '—'}
           </span>
-          <h3>Operaciones</h3>
-          <p>
-            RPC, hosting, soporte, conciliación y adquisición de locales. Es el margen bruto del
-            negocio, antes de costes fijos y legales.
-          </p>
+          <h3>{t('economia.operaciones')}</h3>
+          <p>{t('economia.operaciones.cuerpo')}</p>
         </article>
 
         <article className="economics-card">
           <span className="economics-percent">
-            {policy ? formatPercent(policy.communityBasisPoints) : '—'}
+            {policy ? formatPercent(policy.communityBasisPoints, locale) : '—'}
           </span>
-          <h3>Fondo comunitario</h3>
-          <p>
-            Fondo separado para mesas, material y becas de entrada. Su uso debe quedar auditado y
-            no se mezcla con la tesorería operativa.
-          </p>
+          <h3>{t('economia.fondo')}</h3>
+          <p>{t('economia.fondo.cuerpo')}</p>
         </article>
       </div>
 
       <div className="economics-note">
-        <strong>No custodial.</strong> La wallet firma en el cliente. El backend verifica la
-        transferencia y espera {config?.requiredConfirmations ?? 12} confirmaciones; los premios se
-        pagan con multisig + hardware wallet, fuera del software.
+        {t('economia.nota', { confirmations: config?.requiredConfirmations ?? 12 })}
       </div>
     </section>
   )

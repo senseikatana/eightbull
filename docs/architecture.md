@@ -245,6 +245,20 @@ Guardrails:
   sigue siendo la referencia de reglas para el launcher; el organizador registra el resultado.
 - La atribución y la licencia están en `apps/web/public/game/NOTICE.md`.
 
+### Multiidioma
+
+- La web soporta **español (por defecto), inglés y catalán**. El selector `ES / EN / CA` vive en la
+  cabecera y el idioma se persiste en `localStorage` bajo `i18n.language`.
+- En la primera visita se detecta el idioma con `navigator.language`; si no es `es`, `en` o `ca`, se
+  usa español. Cambiar de idioma actualiza `<html lang>`, el título y la meta description.
+- Los textos de UI están en `apps/web/src/lib/translations.ts`; los datos del servidor (nombres de
+  torneos, planes, tiers) no se traducen. Importes y fechas se formatean con el locale activo
+  (`es-ES`, `en-GB`, `ca-ES`).
+- La mesa 3D vendorizada lee el mismo `i18n.language`; tiene catálogos propio en
+  `apps/web/public/game/app/locales/{es,en,ca}.eightbull.js`.
+- El tono de las copias mantiene la competición: torneos con pique, bracket, podio y bote visible,
+  preparado para carteles de combates o torneos reales sin cambiar la lógica de pagos.
+
 ## Operación
 
 ```bash

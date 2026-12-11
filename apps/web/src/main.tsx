@@ -6,6 +6,7 @@ import { WagmiProvider } from 'wagmi'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { PaymentResult } from './components/PaymentResult'
+import { I18nProvider } from './lib/i18n'
 import { appKitOptions, wagmiConfig } from './lib/wallet'
 import './styles.css'
 
@@ -35,10 +36,12 @@ const rootView = window.location.pathname.startsWith('/pago/') ? <PaymentResult 
 
 createRoot(root).render(
   <StrictMode>
-    <WagmiProvider config={wagmiConfig}>
-      <QueryClientProvider client={queryClient}>
-        <ErrorBoundary>{rootView}</ErrorBoundary>
-      </QueryClientProvider>
-    </WagmiProvider>
+    <I18nProvider>
+      <WagmiProvider config={wagmiConfig}>
+        <QueryClientProvider client={queryClient}>
+          <ErrorBoundary>{rootView}</ErrorBoundary>
+        </QueryClientProvider>
+      </WagmiProvider>
+    </I18nProvider>
   </StrictMode>,
 )

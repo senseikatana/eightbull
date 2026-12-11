@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { I18nProvider, useI18n } from '../lib/i18n'
 
 type ErrorBoundaryProps = {
   children: ReactNode
@@ -6,6 +7,24 @@ type ErrorBoundaryProps = {
 
 type ErrorBoundaryState = {
   error: Error | null
+}
+
+function FatalScreen({ message }: { message: string }) {
+  const { t } = useI18n()
+  return (
+    <div className="fatal">
+      <p className="eyebrow">{t('error.eyebrow')}</p>
+      <h1>{t('error.titulo')}</h1>
+      <p>{message}</p>
+      <button
+        type="button"
+        className="button button-primary"
+        onClick={() => window.location.reload()}
+      >
+        {t('error.recargar')}
+      </button>
+    </div>
+  )
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -22,14 +41,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render() {
     if (this.state.error) {
       return (
-        <div className="fatal">
-          <p className="eyebrow">Error de interfaz</p>
-          <h1>Algo falló al cargar la web.</h1>
-          <p>{this.state.error.message}</p>
-          <button type="button" className="button button-primary" onClick={() => window.location.reload()}>
-            Recargar
-          </button>
-        </div>
+        <I18nProvider>
+          <FatalScreen message={this.state.error.message} />
+        </I18nProvider>
       )
     }
     return this.props.children

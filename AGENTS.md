@@ -12,6 +12,10 @@ detallada vive en `docs/architecture.md` y el alcance de producto en `docs/produ
 
 - Respuestas, documentación y comentarios: **español**. Identificadores de código: **inglés**.
 - Comentarios solo donde expliquen una decisión no obvia.
+- La web es multiidioma: **español (por defecto), inglés y catalán**. Selector `ES / EN / CA` en la
+  cabecera, detección con `navigator.language` y persistencia en `localStorage` (`i18n.language`).
+  Los textos viven en `apps/web/src/lib/translations.ts`; los datos del servidor no se traducen.
+  La mesa 3D comparte la misma clave y tiene catálogos en `apps/web/public/game/app/locales/`.
 
 ## Stack canónico
 

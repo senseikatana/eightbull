@@ -9,6 +9,7 @@ import {
   getSubscription,
 } from '../lib/api'
 import { erc20Abi } from '../lib/erc20'
+import { useI18n } from '../lib/i18n'
 import { formatDate, formatFiat, formatUsdc } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
 import { ConnectWalletButton } from './ConnectWalletButton'
@@ -25,6 +26,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialogProps) {
+  const { t, locale } = useI18n()
   const { address, isConnected, chainId } = useAccount()
   const { switchChainAsync } = useSwitchChain()
   const { writeContractAsync } = useWriteContract()
@@ -174,35 +176,34 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
       >
         <div className="modal-head">
           <div>
-            <span className="game-badge game-badge-small">Suscripción</span>
+            <span className="game-badge game-badge-small">{t('pago.suscripcion')}</span>
             <h2 id="subscription-title">{plan.name}</h2>
             <p>{plan.description}</p>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t('pago.cerrar')}>
             ×
           </button>
         </div>
 
         {!config.paymentsEnabled && (
           <div className="dialog-message dialog-warning">
-            La tesorería no está configurada. Define <code>TREASURY_ADDRESS</code> para habilitar
-            suscripciones.
+            {t('pago.tesoreríaNoConfigurada', { code: 'TREASURY_ADDRESS' })}
           </div>
         )}
 
         {config.paymentsEnabled && !isConnected && (
           <div className="dialog-step">
-            <p>Conecta tu wallet para pagar la suscripción voluntaria en USDC.</p>
+            <p>{t('pago.conectaWalletSub')}</p>
             {walletConfigured ? (
               <ConnectWalletButton />
             ) : (
               <button type="button" className="button button-primary button-full" disabled>
-                Wallet no configurada
+                {t('wallet.sinConfigurar')}
               </button>
             )}
             {!walletConfigured && (
               <p className="dialog-hint">
-                Falta <code>VITE_REOWN_PROJECT_ID</code> en el entorno de la web.
+                {t('pago.faltaProjectId', { code: 'VITE_REOWN_PROJECT_ID' })}
               </p>
             )}
           </div>
@@ -210,55 +211,48 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
 
         {config.paymentsEnabled && isConnected && (
           <>
-            {creating && <p className="dialog-hint">Reservando importe exacto…</p>}
+            {creating && <p className="dialog-hint">{t('pago.reservando')}</p>}
             {error && <div className="dialog-message dialog-error">{error}</div>}
 
             {intent && (
               <div className="payment-box">
                 <div className="payment-row">
-                  <span>Importe exacto</span>
-                  <strong>{formatUsdc(intent.amountMicroUsdc)}</strong>
+                  <span>{t('pago.importeExacto')}</span>
+                  <strong>{formatUsdc(intent.amountMicroUsdc, undefined, locale)}</strong>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>Plan</span>
-                  <span>
-                    {plan.name} · {plan.periodDays} días
-                  </span>
+                  <span>{t('pago.plan')}</span>
+                  <span>{t('pago.planDias', { plan: plan.name, days: plan.periodDays })}</span>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>Tesorería</span>
+                  <span>{t('pago.tesorería')}</span>
                   <button
                     type="button"
                     className="copy-button"
                     onClick={() => void copy(intent.treasuryAddress)}
-                    title="Copiar dirección"
+                    title={t('pago.copiarDireccion')}
                   >
                     {copied
-                      ? 'Copiado'
+                      ? t('pago.copiado')
                       : `${intent.treasuryAddress.slice(0, 8)}…${intent.treasuryAddress.slice(-6)}`}
                   </button>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>Reserva válida hasta</span>
-                  <span>{formatDate(intent.expiresAt)}</span>
+                  <span>{t('pago.reservaHasta')}</span>
+                  <span>{formatDate(intent.expiresAt, locale)}</span>
                 </div>
 
                 <p className="payment-note">
-                  Envía <strong>exactamente</strong> el importe. La suscripción se activa cuando el
-                  indexer confirma la transferencia y la asocia a tu wallet.
+                  {t('pago.notaAntes')} <strong>{t('pago.notaExacto')}</strong>{' '}
+                  {t('pago.notaSubDespues')}
                 </p>
 
                 {closed && (
-                  <div className="dialog-message dialog-error">
-                    La reserva caducó o se canceló. Cierra y vuelve a abrir para generar un importe
-                    nuevo.
-                  </div>
+                  <div className="dialog-message dialog-error">{t('pago.cerradaSub')}</div>
                 )}
 
                 {expired && !closed && (
-                  <div className="dialog-message dialog-warning">
-                    La reserva expiró. Cierra este diálogo y vuelve a abrirlo.
-                  </div>
+                  <div className="dialog-message dialog-warning">{t('pago.expiradaSub')}</div>
                 )}
 
                 {!txHash && !matched && !expired && !closed && intent.status === 'open' && (
@@ -268,19 +262,21 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
                     onClick={() => void handlePay()}
                     disabled={busy}
                   >
-                    {paying ? 'Firmando…' : `Pagar ${formatUsdc(intent.amountMicroUsdc)} con USDC`}
+                    {paying
+                      ? t('pago.firmando')
+                      : t('pago.pagarUsdc', {
+                          amount: formatUsdc(intent.amountMicroUsdc, undefined, locale),
+                        })}
                   </button>
                 )}
 
                 {!txHash && !matched && !expired && !closed && intent.status === 'open' && (
-                  <p className="dialog-hint">
-                    Necesitas una pequeña cantidad de ETH en Base para el gas.
-                  </p>
+                  <p className="dialog-hint">{t('pago.gasHintSub')}</p>
                 )}
 
                 {config.cardPaymentsEnabled && (plan.priceCents ?? 0) > 0 && !matched && (
                   <div className="card-payment">
-                    <span className="card-payment-divider">o paga con tarjeta</span>
+                    <span className="card-payment-divider">{t('pago.oConTarjeta')}</span>
                     <button
                       type="button"
                       className="button button-ghost button-full"
@@ -288,16 +284,12 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
                       disabled={cardLoading}
                     >
                       {cardLoading
-                        ? 'Abriendo Stripe…'
-                        : `Pagar con tarjeta · ${formatFiat(
-                            plan.priceCents ?? 0,
-                            config.fiatCurrency,
-                          )}`}
+                        ? t('pago.abriendoStripe')
+                        : t('pago.pagarTarjeta', {
+                            amount: formatFiat(plan.priceCents ?? 0, config.fiatCurrency, locale),
+                          })}
                     </button>
-                    <p className="dialog-hint">
-                      Serás redirigido a Stripe Checkout. No compartes los datos de tu tarjeta con
-                      eightbull.
-                    </p>
+                    <p className="dialog-hint">{t('pago.tarjetaHintSub')}</p>
                     {cardError && <div className="dialog-message dialog-error">{cardError}</div>}
                   </div>
                 )}
@@ -305,7 +297,7 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
                 {txHash && (
                   <div className="dialog-message dialog-info">
                     <p>
-                      Transacción enviada: <code>{txHash.slice(0, 10)}…</code>
+                      {t('pago.txEnviada')} <code>{txHash.slice(0, 10)}…</code>
                     </p>
                     <a
                       href={explorerTxUrl(config.chainId, txHash)}
@@ -313,21 +305,21 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
                       rel="noreferrer"
                       className="text-link"
                     >
-                      Ver en Basescan
+                      {t('pago.verBasescan')}
                     </a>
-                    {receipt.isSuccess && !matched && (
-                      <p>Esperando confirmaciones e indexación…</p>
-                    )}
+                    {receipt.isSuccess && !matched && <p>{t('pago.esperandoSub')}</p>}
                   </div>
                 )}
 
                 {matched && (
                   <div className="dialog-message dialog-success">
-                    Suscripción confirmada.
+                    {t('pago.subOk')}
                     {subscription && (
                       <>
                         {' '}
-                        Activa hasta {formatDate(subscription.validUntil)}.
+                        {t('pago.subActivaHasta', {
+                          date: formatDate(subscription.validUntil, locale),
+                        })}
                       </>
                     )}
                   </div>
@@ -337,10 +329,7 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
           </>
         )}
 
-        <p className="modal-legal">
-          Suscripción voluntaria. No es una apuesta ni un contrato de rentabilidad. Puedes
-          cancelarla no renovando; el acceso permanece hasta el final del periodo pagado.
-        </p>
+        <p className="modal-legal">{t('pago.legalSub')}</p>
       </div>
     </div>
   )

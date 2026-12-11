@@ -8,6 +8,7 @@ import {
   getPaymentIntent,
 } from '../lib/api'
 import { erc20Abi } from '../lib/erc20'
+import { useI18n } from '../lib/i18n'
 import { formatDate, formatFiat, formatUsdc, gameLabel } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
 import { ConnectWalletButton } from './ConnectWalletButton'
@@ -24,6 +25,7 @@ function errorMessage(error: unknown): string {
 }
 
 export function RegisterDialog({ tournament, config, onClose }: RegisterDialogProps) {
+  const { t, locale } = useI18n()
   const { address, isConnected, chainId } = useAccount()
   const { switchChainAsync } = useSwitchChain()
   const { writeContractAsync } = useWriteContract()
@@ -169,35 +171,34 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
       >
         <div className="modal-head">
           <div>
-            <span className="game-badge game-badge-small">{gameLabel(tournament.game)}</span>
+            <span className="game-badge game-badge-small">{gameLabel(tournament.game, locale)}</span>
             <h2 id="register-title">{tournament.name}</h2>
-            <p>{formatDate(tournament.startsAt)}</p>
+            <p>{formatDate(tournament.startsAt, locale)}</p>
           </div>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Cerrar">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t('pago.cerrar')}>
             ×
           </button>
         </div>
 
         {!config.paymentsEnabled && (
           <div className="dialog-message dialog-warning">
-            La tesorería no está configurada. El servicio funciona en modo lectura; define
-            <code>TREASURY_ADDRESS</code> para habilitar pagos.
+            {t('pago.tesoreríaNoConfigurada', { code: 'TREASURY_ADDRESS' })}
           </div>
         )}
 
         {config.paymentsEnabled && !isConnected && (
           <div className="dialog-step">
-            <p>Conecta tu wallet para reservar el importe exacto de la inscripción.</p>
+            <p>{t('pago.conectaWallet')}</p>
             {walletConfigured ? (
               <ConnectWalletButton />
             ) : (
               <button type="button" className="button button-primary button-full" disabled>
-                Wallet no configurada
+                {t('wallet.sinConfigurar')}
               </button>
             )}
             {!walletConfigured && (
               <p className="dialog-hint">
-                Falta <code>VITE_REOWN_PROJECT_ID</code> en el entorno de la web.
+                {t('pago.faltaProjectId', { code: 'VITE_REOWN_PROJECT_ID' })}
               </p>
             )}
           </div>
@@ -205,53 +206,48 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
 
         {config.paymentsEnabled && isConnected && (
           <>
-            {creating && <p className="dialog-hint">Reservando importe exacto…</p>}
+            {creating && <p className="dialog-hint">{t('pago.reservando')}</p>}
             {intentError && <div className="dialog-message dialog-error">{intentError}</div>}
 
             {intent && (
               <div className="payment-box">
                 <div className="payment-row">
-                  <span>Importe exacto</span>
-                  <strong>{formatUsdc(intent.amountMicroUsdc)}</strong>
+                  <span>{t('pago.importeExacto')}</span>
+                  <strong>{formatUsdc(intent.amountMicroUsdc, undefined, locale)}</strong>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>micro-USDC</span>
+                  <span>{t('pago.microUsdc')}</span>
                   <code>{intent.amountMicroUsdc}</code>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>Tesorería</span>
+                  <span>{t('pago.tesorería')}</span>
                   <button
                     type="button"
                     className="copy-button"
                     onClick={() => void copy(intent.treasuryAddress)}
-                    title="Copiar dirección"
+                    title={t('pago.copiarDireccion')}
                   >
-                    {copied === intent.treasuryAddress ? 'Copiado' : `${intent.treasuryAddress.slice(0, 8)}…${intent.treasuryAddress.slice(-6)}`}
+                    {copied === intent.treasuryAddress
+                      ? t('pago.copiado')
+                      : `${intent.treasuryAddress.slice(0, 8)}…${intent.treasuryAddress.slice(-6)}`}
                   </button>
                 </div>
                 <div className="payment-row payment-row-small">
-                  <span>Reserva válida hasta</span>
-                  <span>{formatDate(intent.expiresAt)}</span>
+                  <span>{t('pago.reservaHasta')}</span>
+                  <span>{formatDate(intent.expiresAt, locale)}</span>
                 </div>
 
                 <p className="payment-note">
-                  Envía <strong>exactamente</strong> ese importe en USDC. El salt de micro-USDC
-                  permite que el indexer asocie el pago a este torneo y a esta wallet sin
-                  ambigüedad.
+                  {t('pago.notaAntes')} <strong>{t('pago.notaExacto')}</strong>{' '}
+                  {t('pago.notaDespues')}
                 </p>
 
                 {closed && (
-                  <div className="dialog-message dialog-error">
-                    La reserva fue cancelada o expiró y el pago no se concilió. Si ya enviaste
-                    USDC, conserva el txHash y contacta con el organizador para el reembolso.
-                  </div>
+                  <div className="dialog-message dialog-error">{t('pago.cerrada')}</div>
                 )}
 
                 {expired && !closed && (
-                  <div className="dialog-message dialog-warning">
-                    La reserva expiró. Cierra este diálogo y vuelve a abrirlo para generar un
-                    importe nuevo.
-                  </div>
+                  <div className="dialog-message dialog-warning">{t('pago.expirada')}</div>
                 )}
 
                 {!txHash && !matched && !expired && !closed && intent.status === 'open' && (
@@ -261,22 +257,23 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
                     onClick={() => void handlePay()}
                     disabled={busy}
                   >
-                    {paying ? 'Firmando…' : `Pagar ${formatUsdc(intent.amountMicroUsdc)} con USDC`}
+                    {paying
+                      ? t('pago.firmando')
+                      : t('pago.pagarUsdc', {
+                          amount: formatUsdc(intent.amountMicroUsdc, undefined, locale),
+                        })}
                   </button>
                 )}
 
                 {!txHash && !matched && !expired && !closed && intent.status === 'open' && (
-                  <p className="dialog-hint">
-                    Necesitas una pequeña cantidad de ETH en Base para pagar el gas. Este MVP no
-                    incluye paymaster ni gas patrocinado.
-                  </p>
+                  <p className="dialog-hint">{t('pago.gasHint')}</p>
                 )}
 
                 {config.cardPaymentsEnabled &&
                   (tournament.cardPriceCents ?? 0) > 0 &&
                   !matched && (
                     <div className="card-payment">
-                      <span className="card-payment-divider">o paga con tarjeta</span>
+                      <span className="card-payment-divider">{t('pago.oConTarjeta')}</span>
                       <button
                         type="button"
                         className="button button-ghost button-full"
@@ -284,16 +281,16 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
                         disabled={cardLoading}
                       >
                         {cardLoading
-                          ? 'Abriendo Stripe…'
-                          : `Pagar con tarjeta · ${formatFiat(
-                              tournament.cardPriceCents ?? 0,
-                              config.fiatCurrency,
-                            )}`}
+                          ? t('pago.abriendoStripe')
+                          : t('pago.pagarTarjeta', {
+                              amount: formatFiat(
+                                tournament.cardPriceCents ?? 0,
+                                config.fiatCurrency,
+                                locale,
+                              ),
+                            })}
                       </button>
-                      <p className="dialog-hint">
-                        Serás redirigido a Stripe Checkout. eightbull no ve ni almacena los datos
-                        de tu tarjeta.
-                      </p>
+                      <p className="dialog-hint">{t('pago.tarjetaHint')}</p>
                       {cardError && <div className="dialog-message dialog-error">{cardError}</div>}
                     </div>
                   )}
@@ -303,7 +300,7 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
                 {txHash && (
                   <div className="dialog-message dialog-info">
                     <p>
-                      Transacción enviada: <code>{txHash.slice(0, 10)}…</code>
+                      {t('pago.txEnviada')} <code>{txHash.slice(0, 10)}…</code>
                     </p>
                     <a
                       href={explorerTxUrl(config.chainId, txHash)}
@@ -311,35 +308,28 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
                       rel="noreferrer"
                       className="text-link"
                     >
-                      Ver en Basescan
+                      {t('pago.verBasescan')}
                     </a>
                     {receipt.isSuccess && !matched && (
                       <p>
-                        Pago incluido en un bloque. Esperando {config.requiredConfirmations}{' '}
-                        confirmaciones e indexación…
+                        {t('pago.esperando', { count: config.requiredConfirmations })}
                       </p>
                     )}
                     {receipt.isError && (
-                      <p className="dialog-error">La transacción falló o fue reemplazada.</p>
+                      <p className="dialog-error">{t('pago.txFallida')}</p>
                     )}
                   </div>
                 )}
 
                 {matched && (
-                  <div className="dialog-message dialog-success">
-                    Inscripción confirmada. El pago quedó conciliado con tu wallet y el bracket ya
-                    puede incluirte.
-                  </div>
+                  <div className="dialog-message dialog-success">{t('pago.inscripcionOk')}</div>
                 )}
               </div>
             )}
           </>
         )}
 
-        <p className="modal-legal">
-          eightbull no custodia claves ni firma por ti. Si el pago no coincide exactamente con el
-          importe reservado, no se crea la inscripción.
-        </p>
+        <p className="modal-legal">{t('pago.legal')}</p>
       </div>
     </div>
   )

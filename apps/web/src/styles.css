@@ -204,6 +204,40 @@ button:disabled {
   box-shadow: 0 0 0 3px rgba(200, 255, 61, 0.18);
 }
 
+.language-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(18, 18, 22, 0.85);
+}
+
+.language-switcher button {
+  padding: 0.3rem 0.55rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.language-switcher button:hover {
+  color: var(--text);
+}
+
+.language-switcher button.is-active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .hero {
   position: relative;
   display: grid;

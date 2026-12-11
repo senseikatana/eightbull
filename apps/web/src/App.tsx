@@ -12,8 +12,10 @@ import { SubscriptionSection } from './components/SubscriptionSection'
 import { TournamentCard } from './components/TournamentCard'
 import type { PublicConfig, SubscriptionPlan, Tournament } from './lib/api'
 import { getPublicConfig, getSubscriptionPlans, getTournaments } from './lib/api'
+import { useI18n } from './lib/i18n'
 
 export default function App() {
+  const { t } = useI18n()
   const [selected, setSelected] = useState<Tournament | null>(null)
   const [selectedPlan, setSelectedPlan] = useState<SubscriptionPlan | null>(null)
   const [showGame, setShowGame] = useState(
@@ -52,20 +54,23 @@ export default function App() {
         <section className="section" id="torneos">
           <div className="section-heading section-heading-row">
             <div>
-              <p className="eyebrow">Torneos</p>
-              <h2>Elige mesa, paga la entrada y aparece en el bracket.</h2>
+              <p className="eyebrow">{t('torneos.eyebrow')}</p>
+              <h2>{t('torneos.heading')}</h2>
             </div>
             <span className="section-meta">
-              {tournaments.length} torneo{tournaments.length === 1 ? '' : 's'} · actualizado cada
-              30 s
+              {tournaments.length === 1
+                ? t('torneos.metaUno')
+                : t('torneos.meta', { count: tournaments.length })}
             </span>
           </div>
 
           {apiError && (
             <div className="dialog-message dialog-error api-error">
-              No se pudo conectar con la API. Arranca el servicio con{' '}
-              <code>go run ./cmd/eightbull-core serve</code> y revisa{' '}
-              <code>VITE_API_URL</code>. Detalle: {apiError.message}
+              {t('torneos.apiError', {
+                codeServe: 'go run ./cmd/eightbull-core serve',
+                codeUrl: 'VITE_API_URL',
+                detail: apiError.message,
+              })}
             </div>
           )}
 
@@ -82,10 +87,8 @@ export default function App() {
             </div>
           ) : tournaments.length === 0 ? (
             <div className="empty-state">
-              <p>No hay torneos todavía.</p>
-              <p>
-                Aplica el seed demo o crea torneos desde una migración/operación administrativa.
-              </p>
+              <p>{t('torneos.vacio1')}</p>
+              <p>{t('torneos.vacio2')}</p>
             </div>
           ) : (
             <div className="tournament-grid">

@@ -1,4 +1,5 @@
 import type { Economics, Tournament } from '../lib/api'
+import { useI18n } from '../lib/i18n'
 import { formatDate, formatUsdc, gameIcon, gameLabel, maxPrizePool } from '../lib/format'
 
 type TournamentCardProps = {
@@ -8,6 +9,7 @@ type TournamentCardProps = {
 }
 
 export function TournamentCard({ tournament, economics, onRegister }: TournamentCardProps) {
+  const { t, locale } = useI18n()
   const full = tournament.registeredPlayers >= tournament.maxPlayers
   const open = tournament.status === 'open' && new Date(tournament.startsAt).getTime() > Date.now()
   const progress = Math.min(100, (tournament.registeredPlayers / tournament.maxPlayers) * 100)
@@ -20,28 +22,30 @@ export function TournamentCard({ tournament, economics, onRegister }: Tournament
       <div className="tournament-card-head">
         <span className={`game-badge game-${tournament.game}`}>
           <span aria-hidden="true">{gameIcon(tournament.game)}</span>
-          {gameLabel(tournament.game)}
+          {gameLabel(tournament.game, locale)}
         </span>
         <span className={`status-pill ${open ? 'is-open' : ''}`}>
-          {open ? 'Inscripción abierta' : tournament.status}
+          {open ? t('tarjeta.inscripcionAbierta') : tournament.status}
         </span>
       </div>
 
       <h3>{tournament.name}</h3>
-      <p className="tournament-date">{formatDate(tournament.startsAt)}</p>
+      <p className="tournament-date">{formatDate(tournament.startsAt, locale)}</p>
 
       <div className="tournament-prize">
-        <span>Bote máximo</span>
-        <strong>{prizePool !== null ? formatUsdc(prizePool, { compact: true }) : '—'}</strong>
+        <span>{t('tarjeta.bote')}</span>
+        <strong>
+          {prizePool !== null ? formatUsdc(prizePool, { compact: true }, locale) : '—'}
+        </strong>
       </div>
 
       <dl className="tournament-meta">
         <div>
-          <dt>Entry fee</dt>
-          <dd>{formatUsdc(tournament.entryFeeMicroUsdc)}</dd>
+          <dt>{t('tarjeta.entryFee')}</dt>
+          <dd>{formatUsdc(tournament.entryFeeMicroUsdc, undefined, locale)}</dd>
         </div>
         <div>
-          <dt>Jugadores</dt>
+          <dt>{t('tarjeta.jugadores')}</dt>
           <dd>
             {tournament.registeredPlayers} / {tournament.maxPlayers}
           </dd>
@@ -54,7 +58,10 @@ export function TournamentCard({ tournament, economics, onRegister }: Tournament
         aria-valuemin={0}
         aria-valuemax={tournament.maxPlayers}
         aria-valuenow={tournament.registeredPlayers}
-        aria-label={`${tournament.registeredPlayers} de ${tournament.maxPlayers} plazas`}
+        aria-label={t('tarjeta.plazasAria', {
+          actual: tournament.registeredPlayers,
+          max: tournament.maxPlayers,
+        })}
       >
         <span style={{ width: `${progress}%` }} />
       </div>
@@ -65,7 +72,7 @@ export function TournamentCard({ tournament, economics, onRegister }: Tournament
         onClick={() => onRegister(tournament)}
         disabled={!open || full || !economics}
       >
-        {full ? 'Completo' : open ? 'Inscribirme' : 'No disponible'}
+        {full ? t('tarjeta.completo') : open ? t('tarjeta.inscribirme') : t('tarjeta.noDisponible')}
       </button>
     </article>
   )

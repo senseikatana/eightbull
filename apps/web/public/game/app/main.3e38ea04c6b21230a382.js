@@ -11,6 +11,8 @@ import { openSound } from "/game/app/audio.2f17603fcbff7340e1ce.js";
 import { CUE } from "/game/app/game/rules.5e1f3ff7e657496e584c.js";
 import { clamp, seeded } from "/game/app/lib/utils.6b5f87b3c82311eafcf4.js";
 import { es } from "/game/app/locales/es.eightbull.js";
+import { ca } from "/game/app/locales/ca.eightbull.js";
+import { en } from "/game/app/locales/en.3c0b7a3f7b8553a25f6c.js";
 import { poolBall } from "/game/app/physics/ball.0aecdd4b4f2971187028.js";
 import { openShotRunner } from "/game/app/physics/runner.e7a79a8b5ea199c55054.js";
 import { buildTable, sevenFoot } from "/game/app/physics/table.9cbe3dcf6fe4c165f0ec.js";
@@ -30,7 +32,19 @@ import { openHall, openScoreboard } from "/game/app/views.57530dc41479ca50ed6e.j
 /* ------------------------------------------------------------
    Errors
 ------------------------------------------------------------ */
-const strings = es;
+const strings = (() => {
+    const supported = ["es", "en", "ca"];
+    try {
+        const stored = window.localStorage.getItem("i18n.language");
+        if (stored && supported.includes(stored)) {
+            return stored === "en" ? en : stored === "ca" ? ca : es;
+        }
+    } catch {
+        // Sin almacenamiento: se usa el idioma del navegador.
+    }
+    const browser = (navigator.language || "es").slice(0, 2).toLowerCase();
+    return browser === "en" ? en : browser === "ca" ? ca : es;
+})();
 const hall = openHall();
 const messageOf = (problem) => problem instanceof Error ? problem.message : String(problem);
 export const reportError = (problem) => {

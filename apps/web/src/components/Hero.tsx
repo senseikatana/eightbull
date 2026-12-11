@@ -1,4 +1,5 @@
 import type { PublicConfig, Tournament } from '../lib/api'
+import { useI18n } from '../lib/i18n'
 import { chainLabel, formatUsdc, maxPrizePool } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
 
@@ -9,6 +10,7 @@ type HeroProps = {
 }
 
 export function Hero({ config, tournaments, onPlay }: HeroProps) {
+  const { t, locale } = useI18n()
   const openTournaments = tournaments.filter(
     (tournament) =>
       tournament.status === 'open' && new Date(tournament.startsAt).getTime() > Date.now(),
@@ -28,54 +30,50 @@ export function Hero({ config, tournaments, onPlay }: HeroProps) {
       <div className="hero-content">
         <p className="eyebrow">
           <span className="eyebrow-dot" aria-hidden="true" />
-          Billar y dardos · entry fees en USDC · Base
+          {t('hero.kicker')}
         </p>
 
         <h1>
-          El torneo empieza
+          {t('hero.title1')}
           <br />
-          <span className="accent">antes de la primera bola.</span>
+          <span className="accent">{t('hero.title2')}</span>
         </h1>
 
-        <p className="hero-lead">
-          Inscripción con wallet, prize pool visible y pagos verificables. El juego ocurre en tu
-          local; eightbull se encarga del bracket, del escrow y de que nadie discuta el bote.
-        </p>
+        <p className="hero-lead">{t('hero.lead')}</p>
 
         <div className="hero-actions">
           <a className="button button-primary" href="#torneos">
-            Ver torneos
+            {t('hero.verTorneos')}
           </a>
           <button type="button" className="button button-ghost" onClick={onPlay}>
-            Mesa de práctica
+            {t('hero.mesaPractica')}
           </button>
           <a className="button button-ghost" href="#como-funciona">
-            Cómo funciona
+            {t('hero.comoFunciona')}
           </a>
         </div>
 
         {!walletConfigured && (
           <p className="config-note">
-            Modo lectura: falta <code>VITE_REOWN_PROJECT_ID</code> para habilitar la conexión de
-            wallet. La API y los torneos siguen funcionando.
+            {t('hero.configNote', { code: 'VITE_REOWN_PROJECT_ID' })}
           </p>
         )}
 
         <dl className="hero-stats">
           <div>
-            <dt>Torneos abiertos</dt>
+            <dt>{t('hero.stat.abiertos')}</dt>
             <dd>{openTournaments.length}</dd>
           </div>
           <div>
-            <dt>Bote máximo</dt>
-            <dd>{config ? formatUsdc(totalPrize, { compact: true }) : '—'}</dd>
+            <dt>{t('hero.stat.bote')}</dt>
+            <dd>{config ? formatUsdc(totalPrize, { compact: true }, locale) : '—'}</dd>
           </div>
           <div>
-            <dt>Red</dt>
+            <dt>{t('hero.stat.red')}</dt>
             <dd>{config ? chainLabel(config.chainId) : 'Base'}</dd>
           </div>
           <div>
-            <dt>Reparto</dt>
+            <dt>{t('hero.stat.reparto')}</dt>
             <dd className="hero-stat-compact">
               {config
                 ? `${[
@@ -93,8 +91,8 @@ export function Hero({ config, tournaments, onPlay }: HeroProps) {
 
       <div className="hero-card" aria-hidden="true">
         <div className="hero-card-top">
-          <span className="chip chip-live">Vista previa</span>
-          <span className="hero-card-meta">Mesa 04 · 8-ball</span>
+          <span className="chip chip-live">{t('hero.card.preview')}</span>
+          <span className="hero-card-meta">{t('hero.card.mesa')}</span>
         </div>
         <div className="rack">
           <span className="ball ball-8" />
@@ -106,13 +104,13 @@ export function Hero({ config, tournaments, onPlay }: HeroProps) {
         </div>
         <div className="hero-card-bottom">
           <div>
-            <span className="hero-card-label">Ejemplo de bote</span>
+            <span className="hero-card-label">{t('hero.card.ejemplo')}</span>
             <strong>512.00 USDC</strong>
           </div>
           <div className="hero-card-split">
-            <span>80% premios</span>
-            <span>15% operaciones</span>
-            <span>5% fondo</span>
+            <span>{t('hero.card.premios')}</span>
+            <span>{t('hero.card.operaciones')}</span>
+            <span>{t('hero.card.fondo')}</span>
           </div>
         </div>
       </div>

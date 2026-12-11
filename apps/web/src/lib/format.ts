@@ -1,8 +1,19 @@
 import type { Game } from './api'
+import type { Locale } from './i18n'
 
-export function formatUsdc(microUsdc: number, options?: { compact?: boolean }): string {
+const BCP47: Record<Locale, string> = {
+  es: 'es-ES',
+  en: 'en-GB',
+  ca: 'ca-ES',
+}
+
+export function formatUsdc(
+  microUsdc: number,
+  options?: { compact?: boolean },
+  locale: Locale = 'es',
+): string {
   const value = microUsdc / 1_000_000
-  return new Intl.NumberFormat('es-ES', {
+  return new Intl.NumberFormat(BCP47[locale], {
     style: 'currency',
     currency: 'USD',
     minimumFractionDigits: options?.compact ? 0 : 2,
@@ -10,8 +21,8 @@ export function formatUsdc(microUsdc: number, options?: { compact?: boolean }): 
   }).format(value)
 }
 
-export function formatFiat(cents: number, currency: string): string {
-  return new Intl.NumberFormat('es-ES', {
+export function formatFiat(cents: number, currency: string, locale: Locale = 'es'): string {
+  return new Intl.NumberFormat(BCP47[locale], {
     style: 'currency',
     currency: currency.toUpperCase(),
     minimumFractionDigits: 2,
@@ -19,23 +30,23 @@ export function formatFiat(cents: number, currency: string): string {
   }).format(cents / 100)
 }
 
-export function formatDate(iso: string): string {
-  return new Intl.DateTimeFormat('es-ES', {
+export function formatDate(iso: string, locale: Locale = 'es'): string {
+  return new Intl.DateTimeFormat(BCP47[locale], {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(iso))
 }
 
-export function formatPercent(basisPoints: number): string {
-  return `${(basisPoints / 100).toLocaleString('es-ES', { maximumFractionDigits: 2 })} %`
+export function formatPercent(basisPoints: number, locale: Locale = 'es'): string {
+  return `${(basisPoints / 100).toLocaleString(BCP47[locale], { maximumFractionDigits: 2 })} %`
 }
 
-export function gameLabel(game: Game): string {
+export function gameLabel(game: Game, locale: Locale = 'es'): string {
   switch (game) {
     case 'eight_ball':
       return '8-ball WPA'
     case 'darts_501':
-      return 'Dardos 501'
+      return locale === 'es' || locale === 'ca' ? 'Dardos 501' : 'Darts 501'
     case 'darts_cricket':
       return 'Cricket'
   }
@@ -54,6 +65,9 @@ export function chainLabel(chainId: number): string {
   return chainId === 8453 ? 'Base' : 'Base Sepolia'
 }
 
-export function maxPrizePool(tournament: { entryFeeMicroUsdc: number; maxPlayers: number }, prizeBasisPoints: number): number {
+export function maxPrizePool(
+  tournament: { entryFeeMicroUsdc: number; maxPlayers: number },
+  prizeBasisPoints: number,
+): number {
   return Math.round((tournament.entryFeeMicroUsdc * tournament.maxPlayers * prizeBasisPoints) / 10_000)
 }

@@ -1,7 +1,9 @@
 import { useAppKit } from '@reown/appkit/react'
 import { useAccount } from 'wagmi'
+import { useI18n } from '../lib/i18n'
 import { truncateAddress } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
+import { LanguageSwitcher } from './LanguageSwitcher'
 
 type HeaderProps = {
   onPlay: () => void
@@ -10,39 +12,44 @@ type HeaderProps = {
 function WalletControl() {
   const { open } = useAppKit()
   const { address, isConnected } = useAccount()
+  const { t } = useI18n()
 
   return (
     <button
       type="button"
       className={`wallet-button ${isConnected ? 'is-connected' : ''}`}
       onClick={() => void open()}
-      title="Abrir cuenta de wallet"
+      title={t('wallet.abrir')}
     >
       <span className="wallet-dot" aria-hidden="true" />
-      {isConnected ? truncateAddress(address) : 'Conectar wallet'}
+      {isConnected ? truncateAddress(address) : t('wallet.conectar')}
     </button>
   )
 }
 
 export function Header({ onPlay }: HeaderProps) {
+  const { t } = useI18n()
+
   return (
     <header className="site-header">
-      <a className="brand" href="#top" aria-label="eightbull, inicio">
+      <a className="brand" href="#top" aria-label={t('brand.aria')}>
         <span className="brand-mark" aria-hidden="true">
           8
         </span>
         <span className="brand-name">eightbull</span>
       </a>
 
-      <nav className="main-nav" aria-label="Navegación principal">
-        <a href="#torneos">Torneos</a>
-        <a href="#como-funciona">Cómo funciona</a>
-        <a href="#economia">Economía</a>
-        <a href="#suscripcion">Suscripción</a>
+      <nav className="main-nav" aria-label={t('nav.aria')}>
+        <a href="#torneos">{t('nav.torneos')}</a>
+        <a href="#como-funciona">{t('nav.comoFunciona')}</a>
+        <a href="#economia">{t('nav.economia')}</a>
+        <a href="#suscripcion">{t('nav.suscripcion')}</a>
         <button type="button" className="nav-button" onClick={onPlay}>
-          Jugar
+          {t('nav.jugar')}
         </button>
       </nav>
+
+      <LanguageSwitcher />
 
       {walletConfigured ? (
         <WalletControl />
@@ -51,10 +58,10 @@ export function Header({ onPlay }: HeaderProps) {
           type="button"
           className="wallet-button"
           disabled
-          title="Configura VITE_REOWN_PROJECT_ID en apps/web/.env.local"
+          title={t('wallet.faltaConfig')}
         >
           <span className="wallet-dot" aria-hidden="true" />
-          Wallet no configurada
+          {t('wallet.sinConfigurar')}
         </button>
       )}
     </header>

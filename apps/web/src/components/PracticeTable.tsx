@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useI18n } from '../lib/i18n'
 
 type PracticeTableProps = {
   onClose: () => void
@@ -14,7 +15,14 @@ type GameOver = {
   at: number
 }
 
-export function PracticeTable({ onClose, playerOne = 'Jugador 1', playerTwo = 'Jugador 2' }: PracticeTableProps) {
+export function PracticeTable({ onClose, playerOne, playerTwo }: PracticeTableProps) {
+  const { t } = useI18n()
+  // Los nombres se fijan al abrir la mesa para no recargar el iframe al cambiar de idioma.
+  const [names] = useState(() => [
+    playerOne || t('mesa.jugador1'),
+    playerTwo || t('mesa.jugador2'),
+  ])
+  const [nameOne, nameTwo] = names
   const frame = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [result, setResult] = useState<GameOver | null>(null)
@@ -54,7 +62,10 @@ export function PracticeTable({ onClose, playerOne = 'Jugador 1', playerTwo = 'J
   const copyResult = async () => {
     if (!result) return
     try {
-      await navigator.clipboard.writeText(`Ganador: ${result.winnerName} (${result.winner === 0 ? 'jugador 1' : 'jugador 2'})`)
+      const jugador = result.winner === 0 ? t('mesa.jugador1').toLowerCase() : t('mesa.jugador2').toLowerCase()
+      await navigator.clipboard.writeText(
+        t('mesa.clipboard', { name: result.winnerName, jugador }),
+      )
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1_500)
     } catch {
@@ -62,26 +73,29 @@ export function PracticeTable({ onClose, playerOne = 'Jugador 1', playerTwo = 'J
     }
   }
 
-  const source = `/game/index.html?p1=${encodeURIComponent(playerOne)}&p2=${encodeURIComponent(playerTwo)}`
+  const source = `/game/index.html?p1=${encodeURIComponent(nameOne)}&p2=${encodeURIComponent(nameTwo)}`
 
   return (
     <div className="game-overlay" role="dialog" aria-modal="true" aria-labelledby="game-title">
       <header className="game-topbar">
         <div>
-          <p className="eyebrow">Mesa de práctica</p>
-          <h2 id="game-title">8-ball 3D</h2>
+          <p className="eyebrow">{t('mesa.eyebrow')}</p>
+          <h2 id="game-title">{t('mesa.titulo')}</h2>
           <p className="game-credit">
-            Motor MIT de Cliff Pyles · física port de pooltool · <a href="/game/NOTICE.md" target="_blank" rel="noreferrer">créditos</a>
+            {t('mesa.credito')}{' '}
+            <a href="/game/NOTICE.md" target="_blank" rel="noreferrer">
+              {t('mesa.creditos')}
+            </a>
           </p>
         </div>
         <div className="game-actions">
           {result && (
             <button type="button" className="button button-primary" onClick={() => void copyResult()}>
-              {copied ? 'Resultado copiado' : `Ganó ${result.winnerName}`}
+              {copied ? t('mesa.resultadoCopiado') : t('mesa.gano', { name: result.winnerName })}
             </button>
           )}
           <button type="button" className="button button-ghost" onClick={onClose}>
-            Cerrar mesa
+            {t('mesa.cerrar')}
           </button>
         </div>
       </header>
@@ -89,23 +103,23 @@ export function PracticeTable({ onClose, playerOne = 'Jugador 1', playerTwo = 'J
       <div className="game-stage">
         {!ready && (
           <div className="game-loading">
-            <p className="eyebrow">Cargando mesa</p>
-            <p>PixiJS está montando la mesa y el motor de física. Puede tardar unos segundos.</p>
+            <p className="eyebrow">{t('mesa.cargando')}</p>
+            <p>{t('mesa.cargandoTexto')}</p>
           </div>
         )}
         <iframe
           ref={frame}
           className="game-frame"
           src={source}
-          title="Mesa de 8-ball"
+          title={t('mesa.tituloIframe')}
           allow="fullscreen; autoplay"
         />
       </div>
 
       {result && (
         <div className="game-result" role="status">
-          <strong>Ganó {result.winnerName}</strong>
-          <span>Resultado de práctica. Para un torneo, el organizador lo registra en el panel admin.</span>
+          <strong>{t('mesa.gano', { name: result.winnerName })}</strong>
+          <span>{t('mesa.resultadoNota')}</span>
         </div>
       )}
     </div>
