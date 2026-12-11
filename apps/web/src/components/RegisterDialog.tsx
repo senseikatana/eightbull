@@ -19,9 +19,9 @@ type RegisterDialogProps = {
   onClose: () => void
 }
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message
-  return 'No se pudo completar la operación.'
+  return fallback
 }
 
 export function RegisterDialog({ tournament, config, onClose }: RegisterDialogProps) {
@@ -70,7 +70,7 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
         if (!cancelled) setIntent(next)
       })
       .catch((error: unknown) => {
-        if (!cancelled) setIntentError(errorMessage(error))
+        if (!cancelled) setIntentError(errorMessage(error, t('pago.errorGenerico')))
       })
       .finally(() => {
         if (!cancelled) setCreating(false)
@@ -127,7 +127,7 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
       })
       setTxHash(hash)
     } catch (error) {
-      setPayError(errorMessage(error))
+      setPayError(errorMessage(error, t('pago.errorGenerico')))
     } finally {
       setPaying(false)
     }
@@ -141,7 +141,7 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
       const checkout = await createFiatTournamentCheckout(tournament.id, address)
       window.location.assign(checkout.checkoutUrl)
     } catch (error) {
-      setCardError(errorMessage(error))
+      setCardError(errorMessage(error, t('pago.errorGenerico')))
       setCardLoading(false)
     }
   }

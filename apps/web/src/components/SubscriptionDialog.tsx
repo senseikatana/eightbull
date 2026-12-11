@@ -20,9 +20,9 @@ type SubscriptionDialogProps = {
   onClose: () => void
 }
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message) return error.message
-  return 'No se pudo completar la operación.'
+  return fallback
 }
 
 export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialogProps) {
@@ -71,7 +71,7 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
         if (!cancelled) setIntent(next)
       })
       .catch((problem: unknown) => {
-        if (!cancelled) setError(errorMessage(problem))
+        if (!cancelled) setError(errorMessage(problem, t('pago.errorGenerico')))
       })
       .finally(() => {
         if (!cancelled) setCreating(false)
@@ -132,7 +132,7 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
       })
       setTxHash(hash)
     } catch (problem) {
-      setError(errorMessage(problem))
+      setError(errorMessage(problem, t('pago.errorGenerico')))
     } finally {
       setPaying(false)
     }
@@ -146,7 +146,7 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
       const checkout = await createFiatSubscriptionCheckout(plan.code, address)
       window.location.assign(checkout.checkoutUrl)
     } catch (problem) {
-      setCardError(errorMessage(problem))
+      setCardError(errorMessage(problem, t('pago.errorGenerico')))
       setCardLoading(false)
     }
   }
