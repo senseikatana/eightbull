@@ -64,6 +64,21 @@ Sin `DATABASE_URL`, el servicio arranca con un store en memoria y torneos demo. 
 `TREASURY_ADDRESS`, la web funciona en modo lectura y no permite crear payment intents. Sin
 `VITE_REOWN_PROJECT_ID`, no se puede conectar la wallet; la web sigue mostrando torneos.
 
+### Pago con tarjeta (Stripe)
+
+La entrada y la suscripción también se pueden pagar con tarjeta vía Stripe Checkout (opción A: se
+cobra en EUR a la cuenta de la organización, sin convertir a USDC). Rellena `STRIPE_SECRET_KEY` y
+`STRIPE_WEBHOOK_SECRET`, apunta el webhook a `/v1/stripe/webhook` y ajusta `PUBLIC_WEB_URL` a la URL
+pública de la web para las redirecciones de éxito/cancelación. En local:
+
+```bash
+stripe listen --forward-to localhost:8080/v1/stripe/webhook
+```
+
+Sin esas claves, `GET /v1/config` publica `cardPaymentsEnabled = false` y la web solo ofrece cripto.
+Los precios fiat se fijan en `tournaments.card_price_cents` y `subscription_plans.price_cents`
+(migración `0004_fiat_stripe.sql`).
+
 El binario carga `.env` del directorio actual sin sobrescribir variables ya exportadas. Para
 desactivarlo, usa `EIGHTBULL_SKIP_DOTENV=1`.
 
@@ -172,6 +187,8 @@ cd dist && sha256sum -c SHA256SUMS
 - `docs/product-brief.md`: alcance de producto.
 - `docs/architecture.md`: arquitectura, idempotencia, seguridad y MCP.
 - `docs/adr/0001-payment-model.md`: decisión sobre entrada, suscripción, premios y por qué no ETH.
+- `docs/adr/0002-stripe-card-payments.md`: pago con tarjeta (Stripe Checkout), opción A y por qué no
+  onramp/Lemon Squeezy.
 - `docs/business-model.md`: unit economics, costes y riesgos.
 - `docs/roadmap.md`: MVP de 4 semanas y siguientes pasos.
 
@@ -180,7 +197,10 @@ cd dist && sha256sum -c SHA256SUMS
 - No custodial: la wallet firma en el cliente.
 - `tx_hash` es único en `chain_events`; el indexer solo acredita con confirmaciones.
 - Cada pago se asocia a un `payment_intent` por importe exacto (precio + salt de micro-USDC), ya sea
-  de torneo o suscripción.
+  de torneo o suscripción. Los pagos con tarjeta usan `fiat_payments` y un webhook firmado de Stripe
+  como única fuente de confirmación.
+- El número de tarjeta nunca toca eightbull: el Checkout alojado de Stripe gestiona el cobro; solo se
+  guardan importe, estado y el `session.id` de Stripe.
 - MCP es read-only; ninguna tool firma ni envía transacciones.
 - Los premios se pagan con multisig + hardware wallet, fuera del software. El backend solo registra
   propuestas y el txHash externo.
