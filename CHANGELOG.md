@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.0] - 2026-12-11
+
+Highlights: feat(web): multiidioma español, inglés y catalán and fix(web): traduce el mensaje de error genérico de los diálogos de pago, plus 2 more changes.
+
+- 🐛 fix(web): traduce el mensaje de error genérico de los diálogos de pago `eca4738`
+  - `apps/web/src/components/RegisterDialog.tsx`
+  - `apps/web/src/components/SubscriptionDialog.tsx`
+- 📝 docs(product): multiidioma en el alcance del MVP `295a412`
+  - `docs/product-brief.md`
+- 🚀 feat(web): multiidioma español, inglés y catalán `f0d9858`
+  - `AGENTS.md`
+  - `apps/web/public/game/app/locales/ca.eightbull.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/src/App.tsx`
+  - `apps/web/src/components/ConnectWalletButton.tsx`
+  - `apps/web/src/components/EconomicsSection.tsx`
+  - `apps/web/src/components/ErrorBoundary.tsx`
+  - `apps/web/src/components/Footer.tsx`
+  - `apps/web/src/components/Header.tsx`
+  - `apps/web/src/components/Hero.tsx`
+  - `apps/web/src/components/HowItWorks.tsx`
+  - `apps/web/src/components/LanguageSwitcher.tsx`
+  - `apps/web/src/components/PaymentResult.tsx`
+  - `apps/web/src/components/PracticeTable.tsx`
+  - `apps/web/src/components/RegisterDialog.tsx`
+  - `apps/web/src/components/SubscriptionDialog.tsx`
+  - `apps/web/src/components/SubscriptionSection.tsx`
+  - `apps/web/src/components/TournamentCard.tsx`
+  - `apps/web/src/lib/format.ts`
+  - `apps/web/src/lib/i18n.tsx`
+  - `apps/web/src/lib/translations.ts`
+  - `apps/web/src/main.tsx`
+  - `apps/web/src/styles.css`
+  - `docs/architecture.md`
+- 📝 docs(stripe): ADR de pago con tarjeta y cobertura del webhook `c0fdea6`
+  - `AGENTS.md`
+  - `docs/adr/0002-stripe-card-payments.md`
+  - `docs/architecture.md`
+  - `docs/business-model.md`
+  - `docs/product-brief.md`
+  - `docs/roadmap.md`
+  - `internal/api/server_test.go`
+  - `internal/stripe/client.go`
+- 💄 style(store): add cancelled, cardPrice and charge `663dfb5`
+- 📝 docs(pgproto3): add _, a and above `3fe748a`
+
 ## [0.1.0] - 2026-12-11
 
 Maintenance release with 2 changes.
