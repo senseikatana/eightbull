@@ -9,16 +9,18 @@ import (
 )
 
 var (
-	ErrNotFound            = errors.New("not found")
-	ErrConflict            = errors.New("conflict")
-	ErrInvalid             = errors.New("invalid input")
-	ErrTournamentNotOpen   = errors.New("tournament is not open")
-	ErrTournamentFull      = errors.New("tournament is full")
-	ErrAlreadyRegistered   = errors.New("wallet is already registered")
-	ErrTooManyOpenIntents  = errors.New("too many open payment intents")
-	ErrPlanNotFound        = errors.New("subscription plan not found")
-	ErrPayoutLocked        = errors.New("payout is already approved or sent")
-	ErrWinnerNotRegistered = errors.New("winner is not registered in the tournament")
+	ErrNotFound             = errors.New("not found")
+	ErrConflict             = errors.New("conflict")
+	ErrInvalid              = errors.New("invalid input")
+	ErrTournamentNotOpen    = errors.New("tournament is not open")
+	ErrTournamentFull       = errors.New("tournament is full")
+	ErrAlreadyRegistered    = errors.New("wallet is already registered")
+	ErrTooManyOpenIntents   = errors.New("too many open payment intents")
+	ErrPlanNotFound         = errors.New("subscription plan not found")
+	ErrPayoutLocked         = errors.New("payout is already approved or sent")
+	ErrWinnerNotRegistered  = errors.New("winner is not registered in the tournament")
+	ErrCardPriceUnavailable = errors.New("card price is not configured")
+	ErrFiatNotPending       = errors.New("fiat payment is not pending")
 )
 
 const (
@@ -36,6 +38,21 @@ type CreatePaymentIntentParams struct {
 	TTL          time.Duration
 }
 
+type CreateFiatPaymentParams struct {
+	Kind         domain.FiatPaymentKind
+	TournamentID string
+	PlanCode     string
+	Wallet       string
+	Currency     string
+	Now          time.Time
+}
+
+type UpdateFiatCheckoutParams struct {
+	ID        string
+	SessionID string
+	URL       string
+}
+
 // Store es la frontera de persistencia. Las escrituras de negocio ocurren en ConfirmEvent,
 // que debe ser atómica e idempotente por tx_hash.
 type Store interface {
@@ -49,6 +66,13 @@ type Store interface {
 
 	CreatePaymentIntent(ctx context.Context, params CreatePaymentIntentParams) (domain.PaymentIntent, error)
 	GetPaymentIntent(ctx context.Context, id string) (domain.PaymentIntent, error)
+
+	CreateFiatPayment(ctx context.Context, params CreateFiatPaymentParams) (domain.FiatPayment, error)
+	UpdateFiatCheckout(ctx context.Context, params UpdateFiatCheckoutParams) (domain.FiatPayment, error)
+	GetFiatPayment(ctx context.Context, id string) (domain.FiatPayment, error)
+	ConfirmFiatPayment(ctx context.Context, sessionID, paymentIntentID string) (domain.FiatConfirmation, error)
+	FailFiatPayment(ctx context.Context, sessionID string, status domain.FiatPaymentStatus, reason string) (domain.FiatPayment, error)
+	UpdateFiatStatusByPaymentIntent(ctx context.Context, paymentIntentID string, status domain.FiatPaymentStatus) (domain.FiatPayment, error)
 
 	ConfirmEvent(ctx context.Context, event domain.ChainEvent) (domain.Confirmation, error)
 	GetEvent(ctx context.Context, txHash string) (domain.ChainEvent, error)

@@ -56,7 +56,8 @@ func (p *Postgres) Close() {
 
 func (p *Postgres) ListTournaments(ctx context.Context) ([]domain.Tournament, error) {
 	rows, err := p.pool.Query(ctx, `
-		SELECT t.id::text, t.slug, t.name, t.game, t.entry_fee_micro_usdc, t.max_players,
+		SELECT t.id::text, t.slug, t.name, t.game, t.entry_fee_micro_usdc,
+		       COALESCE(t.card_price_cents, 0), t.max_players,
 		       COALESCE(r.registered, 0), t.status, t.starts_at, t.created_at
 		FROM tournaments t
 		LEFT JOIN (
@@ -83,7 +84,8 @@ func (p *Postgres) ListTournaments(ctx context.Context) ([]domain.Tournament, er
 
 func (p *Postgres) GetTournament(ctx context.Context, id string) (domain.Tournament, error) {
 	row := p.pool.QueryRow(ctx, `
-		SELECT t.id::text, t.slug, t.name, t.game, t.entry_fee_micro_usdc, t.max_players,
+		SELECT t.id::text, t.slug, t.name, t.game, t.entry_fee_micro_usdc,
+		       COALESCE(t.card_price_cents, 0), t.max_players,
 		       COALESCE(r.registered, 0), t.status, t.starts_at, t.created_at
 		FROM tournaments t
 		LEFT JOIN (
@@ -112,7 +114,8 @@ func (p *Postgres) ListBracket(ctx context.Context, tournamentID string) ([]doma
 	}
 
 	rows, err := p.pool.Query(ctx, `
-		SELECT id::text, tournament_id::text, wallet, tx_hash, status, seed, created_at
+		SELECT id::text, tournament_id::text, wallet, COALESCE(tx_hash, ''),
+		       fiat_payment_id::text, payment_method, status, seed, created_at
 		FROM registrations
 		WHERE tournament_id = $1
 		ORDER BY created_at ASC`, tournamentID)
@@ -125,11 +128,14 @@ func (p *Postgres) ListBracket(ctx context.Context, tournamentID string) ([]doma
 	for rows.Next() {
 		var registration domain.Registration
 		var seed *int
+		var fiatPaymentID *string
 		if err := rows.Scan(
 			&registration.ID,
 			&registration.TournamentID,
 			&registration.Wallet,
 			&registration.TxHash,
+			&fiatPaymentID,
+			&registration.PaymentMethod,
 			&registration.Status,
 			&seed,
 			&registration.CreatedAt,
@@ -137,6 +143,7 @@ func (p *Postgres) ListBracket(ctx context.Context, tournamentID string) ([]doma
 			return nil, err
 		}
 		registration.Seed = seed
+		registration.FiatPaymentID = fiatPaymentID
 		out = append(out, registration)
 	}
 	return out, rows.Err()
@@ -288,11 +295,12 @@ func (p *Postgres) createSubscriptionIntentTx(
 ) (domain.PaymentIntent, error) {
 	var plan domain.SubscriptionPlan
 	if err := tx.QueryRow(ctx, `
-		SELECT code, name, description, price_micro_usdc, period_days, active, created_at
+		SELECT code, name, description, price_micro_usdc, COALESCE(price_cents, 0),
+		       period_days, active, created_at
 		FROM subscription_plans
 		WHERE code = $1`, planCode,
 	).Scan(&plan.Code, &plan.Name, &plan.Description, &plan.PriceMicroUSDC,
-		&plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
+		&plan.PriceCents, &plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.PaymentIntent{}, ErrPlanNotFound
 		}
@@ -442,6 +450,474 @@ func (p *Postgres) GetPaymentIntent(ctx context.Context, id string) (domain.Paym
 		return domain.PaymentIntent{}, ErrNotFound
 	}
 	return intent, err
+}
+
+func (p *Postgres) CreateFiatPayment(ctx context.Context, params CreateFiatPaymentParams) (domain.FiatPayment, error) {
+	wallet, err := ethaddr.Normalize(params.Wallet)
+	if err != nil || ethaddr.IsZero(wallet) {
+		return domain.FiatPayment{}, fmt.Errorf("%w: wallet", ErrInvalid)
+	}
+	if params.Kind != domain.FiatTournament && params.Kind != domain.FiatSubscription {
+		return domain.FiatPayment{}, fmt.Errorf("%w: kind", ErrInvalid)
+	}
+	if len(params.Currency) != 3 {
+		return domain.FiatPayment{}, fmt.Errorf("%w: currency", ErrInvalid)
+	}
+	now := params.Now
+	if now.IsZero() {
+		now = p.now().UTC()
+	}
+
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.FiatPayment{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if params.Kind == domain.FiatTournament {
+		var status domain.TournamentStatus
+		var cardPrice int64
+		var maxPlayers int
+		var startsAt time.Time
+		if err := tx.QueryRow(ctx, `
+			SELECT status, COALESCE(card_price_cents, 0), max_players, starts_at
+			FROM tournaments
+			WHERE id = $1
+			FOR UPDATE`, params.TournamentID,
+		).Scan(&status, &cardPrice, &maxPlayers, &startsAt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domain.FiatPayment{}, ErrNotFound
+			}
+			return domain.FiatPayment{}, err
+		}
+		if status != domain.TournamentOpen || !startsAt.After(now) {
+			return domain.FiatPayment{}, ErrTournamentNotOpen
+		}
+		if cardPrice <= 0 {
+			return domain.FiatPayment{}, ErrCardPriceUnavailable
+		}
+		var registered bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM registrations WHERE tournament_id = $1 AND wallet = $2
+			)`, params.TournamentID, wallet,
+		).Scan(&registered); err != nil {
+			return domain.FiatPayment{}, err
+		}
+		if registered {
+			return domain.FiatPayment{}, ErrAlreadyRegistered
+		}
+
+		var reserved int
+		if err := tx.QueryRow(ctx, `
+			SELECT
+				(SELECT count(*) FROM registrations WHERE tournament_id = $1) +
+				(SELECT count(*) FROM payment_intents
+				 WHERE tournament_id = $1 AND kind = 'tournament'
+				   AND status = 'open' AND expires_at > $2) +
+				(SELECT count(*) FROM fiat_payments
+				 WHERE tournament_id = $1 AND status = 'pending')`,
+			params.TournamentID, now,
+		).Scan(&reserved); err != nil {
+			return domain.FiatPayment{}, err
+		}
+		if reserved >= maxPlayers {
+			return domain.FiatPayment{}, ErrTournamentFull
+		}
+
+		var existing domain.FiatPayment
+		existing, err = scanFiatPayment(tx.QueryRow(ctx, fiatPaymentSelect+`
+			WHERE wallet = $1 AND kind = 'tournament' AND tournament_id = $2
+			  AND status = 'pending'
+			ORDER BY created_at ASC LIMIT 1`, wallet, params.TournamentID))
+		if err == nil {
+			if commitErr := tx.Commit(ctx); commitErr != nil {
+				return domain.FiatPayment{}, commitErr
+			}
+			return existing, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return domain.FiatPayment{}, err
+		}
+
+		payment := domain.FiatPayment{
+			ID:           "",
+			Provider:     "stripe",
+			Kind:         domain.FiatTournament,
+			TournamentID: params.TournamentID,
+			Wallet:       wallet,
+			AmountCents:  cardPrice,
+			Currency:     strings.ToLower(params.Currency),
+			Status:       domain.FiatPending,
+			CreatedAt:    now,
+		}
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO fiat_payments
+				(provider, kind, tournament_id, wallet, amount_cents, currency, status, created_at)
+			VALUES ('stripe', 'tournament', $1, $2, $3, $4, 'pending', $5)
+			RETURNING id::text`,
+			params.TournamentID, wallet, cardPrice, payment.Currency, now,
+		).Scan(&payment.ID); err != nil {
+			return domain.FiatPayment{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return domain.FiatPayment{}, err
+		}
+		return payment, nil
+	}
+
+	var plan domain.SubscriptionPlan
+	if err := tx.QueryRow(ctx, `
+		SELECT code, name, description, price_micro_usdc, COALESCE(price_cents, 0),
+		       period_days, active, created_at
+		FROM subscription_plans
+		WHERE code = $1`, params.PlanCode,
+	).Scan(&plan.Code, &plan.Name, &plan.Description, &plan.PriceMicroUSDC,
+		&plan.PriceCents, &plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.FiatPayment{}, ErrPlanNotFound
+		}
+		return domain.FiatPayment{}, err
+	}
+	if !plan.Active {
+		return domain.FiatPayment{}, ErrPlanNotFound
+	}
+	if plan.PriceCents <= 0 {
+		return domain.FiatPayment{}, ErrCardPriceUnavailable
+	}
+
+	var existing domain.FiatPayment
+	existing, err = scanFiatPayment(tx.QueryRow(ctx, fiatPaymentSelect+`
+		WHERE wallet = $1 AND kind = 'subscription' AND plan_code = $2
+		  AND status = 'pending'
+		ORDER BY created_at ASC LIMIT 1`, wallet, plan.Code))
+	if err == nil {
+		if commitErr := tx.Commit(ctx); commitErr != nil {
+			return domain.FiatPayment{}, commitErr
+		}
+		return existing, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatPayment{}, err
+	}
+
+	payment := domain.FiatPayment{
+		Provider:    "stripe",
+		Kind:        domain.FiatSubscription,
+		PlanCode:    plan.Code,
+		Wallet:      wallet,
+		AmountCents: plan.PriceCents,
+		Currency:    strings.ToLower(params.Currency),
+		Status:      domain.FiatPending,
+		CreatedAt:   now,
+	}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO fiat_payments
+			(provider, kind, plan_code, wallet, amount_cents, currency, status, created_at)
+		VALUES ('stripe', 'subscription', $1, $2, $3, $4, 'pending', $5)
+		RETURNING id::text`,
+		plan.Code, wallet, plan.PriceCents, payment.Currency, now,
+	).Scan(&payment.ID); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	return payment, nil
+}
+
+func (p *Postgres) UpdateFiatCheckout(ctx context.Context, params UpdateFiatCheckoutParams) (domain.FiatPayment, error) {
+	payment, err := scanFiatPayment(p.pool.QueryRow(ctx, `
+		UPDATE fiat_payments
+		SET provider_session_id = $2, checkout_url = $3
+		WHERE id = $1 AND status = 'pending'
+		RETURNING id::text, provider, kind, COALESCE(tournament_id::text, ''),
+		          COALESCE(plan_code, ''), wallet, amount_cents, currency, status,
+		          COALESCE(provider_session_id, ''),
+		          COALESCE(provider_payment_intent_id, ''),
+		          COALESCE(checkout_url, ''), created_at, paid_at`,
+		params.ID, params.SessionID, params.URL))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p.GetFiatPayment(ctx, params.ID)
+	}
+	return payment, err
+}
+
+func (p *Postgres) GetFiatPayment(ctx context.Context, id string) (domain.FiatPayment, error) {
+	payment, err := scanFiatPayment(p.pool.QueryRow(ctx,
+		fiatPaymentSelect+` WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatPayment{}, ErrNotFound
+	}
+	return payment, err
+}
+
+func (p *Postgres) ConfirmFiatPayment(ctx context.Context, sessionID, paymentIntentID string) (domain.FiatConfirmation, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	payment, err := scanFiatPayment(tx.QueryRow(ctx,
+		fiatPaymentSelect+` WHERE provider_session_id = $1 FOR UPDATE`, sessionID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatConfirmation{}, ErrNotFound
+	}
+	if err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	if payment.Status == domain.FiatPaid {
+		return domain.FiatConfirmation{Payment: payment}, nil
+	}
+	if payment.Status != domain.FiatPending {
+		return domain.FiatConfirmation{}, ErrFiatNotPending
+	}
+
+	now := p.now().UTC()
+	payment.ProviderPaymentIntent = paymentIntentID
+	payment.Status = domain.FiatPaid
+	payment.PaidAt = &now
+
+	if payment.Kind == domain.FiatTournament {
+		var status domain.TournamentStatus
+		var maxPlayers int
+		if err := tx.QueryRow(ctx, `
+			SELECT status, max_players FROM tournaments WHERE id = $1 FOR UPDATE`,
+			payment.TournamentID,
+		).Scan(&status, &maxPlayers); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		if status == domain.TournamentCancelled {
+			payment.Status = domain.FiatRefundPending
+			if err := updateFiatPayment(ctx, tx, payment); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			return domain.FiatConfirmation{Payment: payment, Reason: "tournament is not available"}, nil
+		}
+		var duplicate bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM registrations WHERE tournament_id = $1 AND wallet = $2
+			)`, payment.TournamentID, payment.Wallet,
+		).Scan(&duplicate); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		var count int
+		if err := tx.QueryRow(ctx,
+			`SELECT count(*) FROM registrations WHERE tournament_id = $1`,
+			payment.TournamentID,
+		).Scan(&count); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		if duplicate || count >= maxPlayers {
+			payment.Status = domain.FiatRefundPending
+			if err := updateFiatPayment(ctx, tx, payment); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			reason := "wallet is already registered"
+			if !duplicate {
+				reason = "tournament is full"
+			}
+			return domain.FiatConfirmation{Payment: payment, Reason: reason}, nil
+		}
+		var registration domain.Registration
+		var seed *int
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO registrations
+				(tournament_id, wallet, tx_hash, fiat_payment_id, payment_method, status, created_at)
+			VALUES ($1, $2, NULL, $3, 'fiat', 'registered', $4)
+			RETURNING id::text, tournament_id::text, wallet, COALESCE(tx_hash, ''),
+			          fiat_payment_id::text, payment_method, status, seed, created_at`,
+			payment.TournamentID, payment.Wallet, payment.ID, now,
+		).Scan(
+			&registration.ID,
+			&registration.TournamentID,
+			&registration.Wallet,
+			&registration.TxHash,
+			&registration.FiatPaymentID,
+			&registration.PaymentMethod,
+			&registration.Status,
+			&seed,
+			&registration.CreatedAt,
+		); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		registration.Seed = seed
+		if err := updateFiatPayment(ctx, tx, payment); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		return domain.FiatConfirmation{Payment: payment, Registration: &registration}, nil
+	}
+
+	var plan domain.SubscriptionPlan
+	if err := tx.QueryRow(ctx, `
+		SELECT code, name, description, price_micro_usdc, COALESCE(price_cents, 0),
+		       period_days, active, created_at
+		FROM subscription_plans
+		WHERE code = $1`, payment.PlanCode,
+	).Scan(&plan.Code, &plan.Name, &plan.Description, &plan.PriceMicroUSDC,
+		&plan.PriceCents, &plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			payment.Status = domain.FiatRefundPending
+			if err := updateFiatPayment(ctx, tx, payment); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return domain.FiatConfirmation{}, err
+			}
+			return domain.FiatConfirmation{Payment: payment, Reason: "subscription plan not found"}, nil
+		}
+		return domain.FiatConfirmation{}, err
+	}
+	if !plan.Active {
+		payment.Status = domain.FiatRefundPending
+		if err := updateFiatPayment(ctx, tx, payment); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		return domain.FiatConfirmation{Payment: payment, Reason: "subscription plan is not active"}, nil
+	}
+	validUntil := now.Add(time.Duration(plan.PeriodDays) * 24 * time.Hour)
+	var subscription domain.Subscription
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO wallet_subscriptions
+			(wallet, tier, tx_hash, fiat_payment_id, payment_method, valid_until, updated_at)
+		VALUES ($1, $2, NULL, $3, 'fiat', $4, $5)
+		ON CONFLICT (wallet) DO UPDATE SET
+			tier = EXCLUDED.tier,
+			tx_hash = NULL,
+			fiat_payment_id = EXCLUDED.fiat_payment_id,
+			payment_method = 'fiat',
+			valid_until = GREATEST(wallet_subscriptions.valid_until, $5) + make_interval(days => $6),
+			updated_at = EXCLUDED.updated_at
+		RETURNING wallet, tier, COALESCE(tx_hash, ''), fiat_payment_id::text,
+		          payment_method, valid_until, updated_at`,
+		payment.Wallet, plan.Code, payment.ID, validUntil, now, plan.PeriodDays,
+	).Scan(
+		&subscription.Wallet,
+		&subscription.Tier,
+		&subscription.TxHash,
+		&subscription.FiatPaymentID,
+		&subscription.PaymentMethod,
+		&subscription.ValidUntil,
+		&subscription.UpdatedAt,
+	); err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	if err := updateFiatPayment(ctx, tx, payment); err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	return domain.FiatConfirmation{Payment: payment, Subscription: &subscription}, nil
+}
+
+func (p *Postgres) FailFiatPayment(
+	ctx context.Context,
+	sessionID string,
+	status domain.FiatPaymentStatus,
+	reason string,
+) (domain.FiatPayment, error) {
+	payment, err := scanFiatPayment(p.pool.QueryRow(ctx, `
+		UPDATE fiat_payments
+		SET status = $2
+		WHERE provider_session_id = $1 AND status = 'pending'
+		RETURNING id::text, provider, kind, COALESCE(tournament_id::text, ''),
+		          COALESCE(plan_code, ''), wallet, amount_cents, currency, status,
+		          COALESCE(provider_session_id, ''),
+		          COALESCE(provider_payment_intent_id, ''),
+		          COALESCE(checkout_url, ''), created_at, paid_at`,
+		sessionID, status))
+	if err == nil {
+		return payment, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatPayment{}, err
+	}
+	payment, err = scanFiatPayment(p.pool.QueryRow(ctx,
+		fiatPaymentSelect+` WHERE provider_session_id = $1`, sessionID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatPayment{}, ErrNotFound
+	}
+	return payment, err
+}
+
+func (p *Postgres) UpdateFiatStatusByPaymentIntent(
+	ctx context.Context,
+	paymentIntentID string,
+	status domain.FiatPaymentStatus,
+) (domain.FiatPayment, error) {
+	payment, err := scanFiatPayment(p.pool.QueryRow(ctx, `
+		UPDATE fiat_payments
+		SET status = $2
+		WHERE provider_payment_intent_id = $1
+		RETURNING id::text, provider, kind, COALESCE(tournament_id::text, ''),
+		          COALESCE(plan_code, ''), wallet, amount_cents, currency, status,
+		          COALESCE(provider_session_id, ''),
+		          COALESCE(provider_payment_intent_id, ''),
+		          COALESCE(checkout_url, ''), created_at, paid_at`,
+		paymentIntentID, status))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.FiatPayment{}, ErrNotFound
+	}
+	return payment, err
+}
+
+func updateFiatPayment(ctx context.Context, tx pgx.Tx, payment domain.FiatPayment) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE fiat_payments
+		SET status = $2, provider_payment_intent_id = NULLIF($3, ''), paid_at = $4
+		WHERE id = $1`,
+		payment.ID, payment.Status, payment.ProviderPaymentIntent, payment.PaidAt)
+	return err
+}
+
+const fiatPaymentSelect = `
+	SELECT id::text, provider, kind, COALESCE(tournament_id::text, ''),
+	       COALESCE(plan_code, ''), wallet, amount_cents, currency, status,
+	       COALESCE(provider_session_id, ''),
+	       COALESCE(provider_payment_intent_id, ''),
+	       COALESCE(checkout_url, ''), created_at, paid_at
+	FROM fiat_payments`
+
+func scanFiatPayment(row rowScanner) (domain.FiatPayment, error) {
+	var payment domain.FiatPayment
+	var kind string
+	var status string
+	if err := row.Scan(
+		&payment.ID,
+		&payment.Provider,
+		&kind,
+		&payment.TournamentID,
+		&payment.PlanCode,
+		&payment.Wallet,
+		&payment.AmountCents,
+		&payment.Currency,
+		&status,
+		&payment.ProviderSessionID,
+		&payment.ProviderPaymentIntent,
+		&payment.CheckoutURL,
+		&payment.CreatedAt,
+		&payment.PaidAt,
+	); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	payment.Kind = domain.FiatPaymentKind(kind)
+	payment.Status = domain.FiatPaymentStatus(status)
+	return payment, nil
 }
 
 func (p *Postgres) ConfirmEvent(ctx context.Context, event domain.ChainEvent) (domain.Confirmation, error) {
@@ -613,6 +1089,7 @@ func (p *Postgres) applyTournamentTx(
 		return domain.Confirmation{}, err
 	}
 	registration.Seed = seed
+	registration.PaymentMethod = "crypto"
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE payment_intents
@@ -656,11 +1133,12 @@ func (p *Postgres) applySubscriptionTx(
 ) (domain.Confirmation, error) {
 	var plan domain.SubscriptionPlan
 	if err := tx.QueryRow(ctx, `
-		SELECT code, name, description, price_micro_usdc, period_days, active, created_at
+		SELECT code, name, description, price_micro_usdc, COALESCE(price_cents, 0),
+		       period_days, active, created_at
 		FROM subscription_plans
 		WHERE code = $1`, intent.PlanCode,
 	).Scan(&plan.Code, &plan.Name, &plan.Description, &plan.PriceMicroUSDC,
-		&plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
+		&plan.PriceCents, &plan.PeriodDays, &plan.Active, &plan.CreatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return p.rejectIntent(ctx, tx, event, intent, inserted, "subscription plan not found")
 		}
@@ -673,11 +1151,14 @@ func (p *Postgres) applySubscriptionTx(
 	validUntil := now.Add(time.Duration(plan.PeriodDays) * 24 * time.Hour)
 	var subscription domain.Subscription
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO wallet_subscriptions (wallet, tier, tx_hash, valid_until, updated_at)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO wallet_subscriptions
+			(wallet, tier, tx_hash, payment_method, fiat_payment_id, valid_until, updated_at)
+		VALUES ($1, $2, $3, 'crypto', NULL, $4, $5)
 		ON CONFLICT (wallet) DO UPDATE SET
 			tier = EXCLUDED.tier,
 			tx_hash = EXCLUDED.tx_hash,
+			payment_method = 'crypto',
+			fiat_payment_id = NULL,
 			valid_until = GREATEST(wallet_subscriptions.valid_until, $5) + make_interval(days => $6),
 			updated_at = EXCLUDED.updated_at
 		RETURNING wallet, tier, tx_hash, valid_until, updated_at`,
@@ -691,6 +1172,7 @@ func (p *Postgres) applySubscriptionTx(
 	); err != nil {
 		return domain.Confirmation{}, err
 	}
+	subscription.PaymentMethod = "crypto"
 
 	if _, err := tx.Exec(ctx, `
 		UPDATE payment_intents
@@ -808,14 +1290,18 @@ func (p *Postgres) GetSubscription(ctx context.Context, wallet string) (domain.S
 	}
 
 	var subscription domain.Subscription
+	var fiatPaymentID *string
 	if err := p.pool.QueryRow(ctx, `
-		SELECT wallet, tier, tx_hash, valid_until, updated_at
+		SELECT wallet, tier, COALESCE(tx_hash, ''), fiat_payment_id::text,
+		       payment_method, valid_until, updated_at
 		FROM wallet_subscriptions
 		WHERE wallet = $1`, normalized,
 	).Scan(
 		&subscription.Wallet,
 		&subscription.Tier,
 		&subscription.TxHash,
+		&fiatPaymentID,
+		&subscription.PaymentMethod,
 		&subscription.ValidUntil,
 		&subscription.UpdatedAt,
 	); err != nil {
@@ -824,12 +1310,14 @@ func (p *Postgres) GetSubscription(ctx context.Context, wallet string) (domain.S
 		}
 		return domain.Subscription{}, err
 	}
+	subscription.FiatPaymentID = fiatPaymentID
 	return subscription, nil
 }
 
 func (p *Postgres) ListSubscriptionPlans(ctx context.Context) ([]domain.SubscriptionPlan, error) {
 	rows, err := p.pool.Query(ctx, `
-		SELECT code, name, description, price_micro_usdc, period_days, active, created_at
+		SELECT code, name, description, price_micro_usdc, COALESCE(price_cents, 0),
+		       period_days, active, created_at
 		FROM subscription_plans
 		WHERE active = true
 		ORDER BY price_micro_usdc ASC`)
@@ -846,6 +1334,7 @@ func (p *Postgres) ListSubscriptionPlans(ctx context.Context) ([]domain.Subscrip
 			&plan.Name,
 			&plan.Description,
 			&plan.PriceMicroUSDC,
+			&plan.PriceCents,
 			&plan.PeriodDays,
 			&plan.Active,
 			&plan.CreatedAt,
@@ -1168,6 +1657,7 @@ func scanTournament(row rowScanner) (domain.Tournament, error) {
 		&tournament.Name,
 		&game,
 		&tournament.EntryFeeMicroUSDC,
+		&tournament.CardPriceCents,
 		&tournament.MaxPlayers,
 		&tournament.RegisteredPlayers,
 		&status,

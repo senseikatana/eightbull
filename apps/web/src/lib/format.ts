@@ -10,6 +10,15 @@ export function formatUsdc(microUsdc: number, options?: { compact?: boolean }): 
   }).format(value)
 }
 
+export function formatFiat(cents: number, currency: string): string {
+  return new Intl.NumberFormat('es-ES', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(cents / 100)
+}
+
 export function formatDate(iso: string): string {
   return new Intl.DateTimeFormat('es-ES', {
     dateStyle: 'medium',

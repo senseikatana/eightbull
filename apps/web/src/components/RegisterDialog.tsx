@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react'
 import { useAccount, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from 'wagmi'
 import type { PaymentIntent, PublicConfig, Tournament } from '../lib/api'
-import { createPaymentIntent, explorerTxUrl, getPaymentIntent } from '../lib/api'
+import {
+  createFiatTournamentCheckout,
+  createPaymentIntent,
+  explorerTxUrl,
+  getPaymentIntent,
+} from '../lib/api'
 import { erc20Abi } from '../lib/erc20'
-import { formatDate, formatUsdc, gameLabel } from '../lib/format'
+import { formatDate, formatFiat, formatUsdc, gameLabel } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
 import { ConnectWalletButton } from './ConnectWalletButton'
 
@@ -28,6 +33,8 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>()
   const [payError, setPayError] = useState<string | null>(null)
   const [paying, setPaying] = useState(false)
+  const [cardLoading, setCardLoading] = useState(false)
+  const [cardError, setCardError] = useState<string | null>(null)
   const [matched, setMatched] = useState(false)
   const [copied, setCopied] = useState<string | null>(null)
   const [clock, setClock] = useState(() => Date.now())
@@ -121,6 +128,19 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
       setPayError(errorMessage(error))
     } finally {
       setPaying(false)
+    }
+  }
+
+  const handleCardPay = async () => {
+    if (!address) return
+    setCardLoading(true)
+    setCardError(null)
+    try {
+      const checkout = await createFiatTournamentCheckout(tournament.id, address)
+      window.location.assign(checkout.checkoutUrl)
+    } catch (error) {
+      setCardError(errorMessage(error))
+      setCardLoading(false)
     }
   }
 
@@ -251,6 +271,32 @@ export function RegisterDialog({ tournament, config, onClose }: RegisterDialogPr
                     incluye paymaster ni gas patrocinado.
                   </p>
                 )}
+
+                {config.cardPaymentsEnabled &&
+                  (tournament.cardPriceCents ?? 0) > 0 &&
+                  !matched && (
+                    <div className="card-payment">
+                      <span className="card-payment-divider">o paga con tarjeta</span>
+                      <button
+                        type="button"
+                        className="button button-ghost button-full"
+                        onClick={() => void handleCardPay()}
+                        disabled={cardLoading}
+                      >
+                        {cardLoading
+                          ? 'Abriendo Stripe…'
+                          : `Pagar con tarjeta · ${formatFiat(
+                              tournament.cardPriceCents ?? 0,
+                              config.fiatCurrency,
+                            )}`}
+                      </button>
+                      <p className="dialog-hint">
+                        Serás redirigido a Stripe Checkout. eightbull no ve ni almacena los datos
+                        de tu tarjeta.
+                      </p>
+                      {cardError && <div className="dialog-message dialog-error">{cardError}</div>}
+                    </div>
+                  )}
 
                 {payError && <div className="dialog-message dialog-error">{payError}</div>}
 

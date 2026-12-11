@@ -121,6 +121,22 @@ func TestConfigEndpoint(t *testing.T) {
 	if !response.PaymentsEnabled {
 		t.Fatal("payments deberían estar habilitados")
 	}
+	if response.CardPaymentsEnabled {
+		t.Fatal("Stripe no está configurado en el test")
+	}
+}
+
+func TestFiatCheckoutDisabledWithoutStripe(t *testing.T) {
+	t.Parallel()
+
+	server, _ := newTestServer(t, testConfig(t))
+	recorder := request(t, server.Handler(), http.MethodPost, "/v1/fiat/tournament-checkout", map[string]string{
+		"tournamentId": "11111111-1111-4111-8111-111111111111",
+		"wallet":       testWallet,
+	})
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
+	}
 }
 
 func TestListTournaments(t *testing.T) {

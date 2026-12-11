@@ -35,6 +35,7 @@ type Tournament struct {
 	Name              string           `json:"name"`
 	Game              Game             `json:"game"`
 	EntryFeeMicroUSDC int64            `json:"entryFeeMicroUsdc"`
+	CardPriceCents    int64            `json:"cardPriceCents,omitempty"`
 	MaxPlayers        int              `json:"maxPlayers"`
 	RegisteredPlayers int              `json:"registeredPlayers"`
 	Status            TournamentStatus `json:"status"`
@@ -51,13 +52,15 @@ const (
 )
 
 type Registration struct {
-	ID           string             `json:"id"`
-	TournamentID string             `json:"tournamentId"`
-	Wallet       string             `json:"wallet"`
-	TxHash       string             `json:"txHash"`
-	Status       RegistrationStatus `json:"status"`
-	Seed         *int               `json:"seed,omitempty"`
-	CreatedAt    time.Time          `json:"createdAt"`
+	ID            string             `json:"id"`
+	TournamentID  string             `json:"tournamentId"`
+	Wallet        string             `json:"wallet"`
+	TxHash        string             `json:"txHash,omitempty"`
+	FiatPaymentID *string            `json:"fiatPaymentId,omitempty"`
+	PaymentMethod string             `json:"paymentMethod"`
+	Status        RegistrationStatus `json:"status"`
+	Seed          *int               `json:"seed,omitempty"`
+	CreatedAt     time.Time          `json:"createdAt"`
 }
 
 type EventStatus string
@@ -128,17 +131,63 @@ type SubscriptionPlan struct {
 	Name           string    `json:"name"`
 	Description    string    `json:"description"`
 	PriceMicroUSDC int64     `json:"priceMicroUsdc"`
+	PriceCents     int64     `json:"priceCents,omitempty"`
 	PeriodDays     int       `json:"periodDays"`
 	Active         bool      `json:"active"`
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
 type Subscription struct {
-	Wallet     string    `json:"wallet"`
-	Tier       string    `json:"tier"`
-	TxHash     string    `json:"txHash"`
-	ValidUntil time.Time `json:"validUntil"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	Wallet        string    `json:"wallet"`
+	Tier          string    `json:"tier"`
+	TxHash        string    `json:"txHash,omitempty"`
+	FiatPaymentID *string   `json:"fiatPaymentId,omitempty"`
+	PaymentMethod string    `json:"paymentMethod"`
+	ValidUntil    time.Time `json:"validUntil"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+type FiatPaymentKind string
+
+const (
+	FiatTournament   FiatPaymentKind = "tournament"
+	FiatSubscription FiatPaymentKind = "subscription"
+)
+
+type FiatPaymentStatus string
+
+const (
+	FiatPending       FiatPaymentStatus = "pending"
+	FiatPaid          FiatPaymentStatus = "paid"
+	FiatFailed        FiatPaymentStatus = "failed"
+	FiatExpired       FiatPaymentStatus = "expired"
+	FiatRefundPending FiatPaymentStatus = "refund_pending"
+	FiatRefunded      FiatPaymentStatus = "refunded"
+	FiatDisputed      FiatPaymentStatus = "disputed"
+)
+
+type FiatPayment struct {
+	ID                    string            `json:"id"`
+	Provider              string            `json:"provider"`
+	Kind                  FiatPaymentKind   `json:"kind"`
+	TournamentID          string            `json:"tournamentId,omitempty"`
+	PlanCode              string            `json:"planCode,omitempty"`
+	Wallet                string            `json:"wallet"`
+	AmountCents           int64             `json:"amountCents"`
+	Currency              string            `json:"currency"`
+	Status                FiatPaymentStatus `json:"status"`
+	ProviderSessionID     string            `json:"providerSessionId,omitempty"`
+	ProviderPaymentIntent string            `json:"providerPaymentIntentId,omitempty"`
+	CheckoutURL           string            `json:"checkoutUrl,omitempty"`
+	CreatedAt             time.Time         `json:"createdAt"`
+	PaidAt                *time.Time        `json:"paidAt,omitempty"`
+}
+
+type FiatConfirmation struct {
+	Payment      FiatPayment   `json:"payment"`
+	Registration *Registration `json:"registration,omitempty"`
+	Subscription *Subscription `json:"subscription,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
 }
 
 type Escrow struct {

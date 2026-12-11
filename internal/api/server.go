@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/senseikatana/eightbull/internal/ids"
 	"github.com/senseikatana/eightbull/internal/prizes"
 	"github.com/senseikatana/eightbull/internal/store"
+	"github.com/senseikatana/eightbull/internal/stripe"
 )
 
 type Server struct {
@@ -25,6 +27,7 @@ type Server struct {
 	logger         *slog.Logger
 	mux            *http.ServeMux
 	paymentLimiter *rateLimiter
+	stripe         *stripe.Client
 }
 
 func New(cfg config.Config, st store.Store, logger *slog.Logger, mcpHandler http.Handler) *Server {
@@ -37,6 +40,7 @@ func New(cfg config.Config, st store.Store, logger *slog.Logger, mcpHandler http
 		logger:         logger,
 		mux:            http.NewServeMux(),
 		paymentLimiter: newRateLimiter(paymentIntentRateLimit, paymentIntentRateWindow),
+		stripe:         stripe.New(cfg.StripeSecretKey, cfg.StripeWebhookSecret),
 	}
 
 	server.mux.HandleFunc("GET /", server.handleRoot)
@@ -52,9 +56,15 @@ func New(cfg config.Config, st store.Store, logger *slog.Logger, mcpHandler http
 	server.mux.HandleFunc("GET /v1/policy/economics", server.handleEconomics)
 	server.mux.Handle("POST /v1/payment-intents",
 		server.withPaymentRateLimit(http.HandlerFunc(server.handleCreatePaymentIntent)))
+	server.mux.HandleFunc("GET /v1/payment-intents/{id}", server.handleGetPaymentIntent)
 	server.mux.Handle("POST /v1/subscription-intents",
 		server.withPaymentRateLimit(http.HandlerFunc(server.handleCreateSubscriptionIntent)))
-	server.mux.HandleFunc("GET /v1/payment-intents/{id}", server.handleGetPaymentIntent)
+	server.mux.Handle("POST /v1/fiat/tournament-checkout",
+		server.withPaymentRateLimit(http.HandlerFunc(server.handleFiatTournamentCheckout)))
+	server.mux.Handle("POST /v1/fiat/subscription-checkout",
+		server.withPaymentRateLimit(http.HandlerFunc(server.handleFiatSubscriptionCheckout)))
+	server.mux.HandleFunc("GET /v1/fiat/payments/{id}", server.handleGetFiatPayment)
+	server.mux.HandleFunc("POST /v1/stripe/webhook", server.handleStripeWebhook)
 	server.mux.Handle("POST /v1/admin/tournaments/{id}/settle",
 		server.withAdminAuth(http.HandlerFunc(server.handleAdminSettleTournament)))
 	server.mux.Handle("GET /v1/admin/tournaments/{id}/payouts",
@@ -101,6 +111,8 @@ type configResponse struct {
 	TreasuryAddress       string        `json:"treasuryAddress"`
 	RequiredConfirmations uint64        `json:"requiredConfirmations"`
 	PaymentsEnabled       bool          `json:"paymentsEnabled"`
+	CardPaymentsEnabled   bool          `json:"cardPaymentsEnabled"`
+	FiatCurrency          string        `json:"fiatCurrency"`
 	Economics             prizes.Policy `json:"economics"`
 	IntentTTLSeconds      int           `json:"intentTtlSeconds"`
 }
@@ -112,6 +124,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 		TreasuryAddress:       s.config.TreasuryAddress,
 		RequiredConfirmations: s.config.RequiredConfirmations,
 		PaymentsEnabled:       s.config.ValidatePayments() == nil,
+		CardPaymentsEnabled:   s.config.CardPaymentsEnabled(),
+		FiatCurrency:          s.config.StripeCurrency,
 		Economics:             prizes.CurrentPolicy(),
 		IntentTTLSeconds:      int(store.DefaultIntentTTL.Seconds()),
 	})
@@ -293,6 +307,265 @@ func (s *Server) handleCreateSubscriptionIntent(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusCreated, s.paymentIntentResponse(r.Context(), intent))
 }
 
+type fiatCheckoutResponse struct {
+	PaymentID   string `json:"paymentId"`
+	CheckoutURL string `json:"checkoutUrl"`
+	AmountCents int64  `json:"amountCents"`
+	Currency    string `json:"currency"`
+}
+
+type fiatCheckoutRequest struct {
+	TournamentID string `json:"tournamentId,omitempty"`
+	PlanCode     string `json:"planCode,omitempty"`
+	Wallet       string `json:"wallet"`
+}
+
+func (s *Server) handleFiatTournamentCheckout(w http.ResponseWriter, r *http.Request) {
+	if !s.config.CardPaymentsEnabled() {
+		writeError(w, http.StatusServiceUnavailable, "card_payments_disabled",
+			"Stripe no está configurado")
+		return
+	}
+	var request fiatCheckoutRequest
+	if err := decodeJSON(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	request.TournamentID = strings.TrimSpace(request.TournamentID)
+	if !ids.ValidUUID(request.TournamentID) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "tournamentId must be a UUID")
+		return
+	}
+	wallet, err := ethaddr.Normalize(request.Wallet)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_wallet", "wallet must be a 0x-prefixed EVM address")
+		return
+	}
+
+	payment, err := s.store.CreateFiatPayment(r.Context(), store.CreateFiatPaymentParams{
+		Kind:         domain.FiatTournament,
+		TournamentID: request.TournamentID,
+		Wallet:       wallet,
+		Currency:     s.config.StripeCurrency,
+	})
+	if err != nil {
+		s.storeError(w, err, "create fiat tournament payment")
+		return
+	}
+	if payment.CheckoutURL != "" {
+		s.writeFiatCheckout(w, payment)
+		return
+	}
+
+	tournament, err := s.store.GetTournament(r.Context(), payment.TournamentID)
+	if err != nil {
+		s.storeError(w, err, "get fiat tournament")
+		return
+	}
+	s.createStripeCheckout(w, r, payment, tournament.Name)
+}
+
+func (s *Server) handleFiatSubscriptionCheckout(w http.ResponseWriter, r *http.Request) {
+	if !s.config.CardPaymentsEnabled() {
+		writeError(w, http.StatusServiceUnavailable, "card_payments_disabled",
+			"Stripe no está configurado")
+		return
+	}
+	var request fiatCheckoutRequest
+	if err := decodeJSON(w, r, &request); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", err.Error())
+		return
+	}
+	request.PlanCode = strings.TrimSpace(request.PlanCode)
+	if request.PlanCode == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "planCode is required")
+		return
+	}
+	wallet, err := ethaddr.Normalize(request.Wallet)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_wallet", "wallet must be a 0x-prefixed EVM address")
+		return
+	}
+
+	payment, err := s.store.CreateFiatPayment(r.Context(), store.CreateFiatPaymentParams{
+		Kind:     domain.FiatSubscription,
+		PlanCode: request.PlanCode,
+		Wallet:   wallet,
+		Currency: s.config.StripeCurrency,
+	})
+	if err != nil {
+		s.storeError(w, err, "create fiat subscription payment")
+		return
+	}
+	if payment.CheckoutURL != "" {
+		s.writeFiatCheckout(w, payment)
+		return
+	}
+
+	plans, err := s.store.ListSubscriptionPlans(r.Context())
+	if err != nil {
+		s.storeError(w, err, "list subscription plans")
+		return
+	}
+	planName := payment.PlanCode
+	for _, plan := range plans {
+		if plan.Code == payment.PlanCode {
+			planName = plan.Name
+			break
+		}
+	}
+	s.createStripeCheckout(w, r, payment, planName)
+}
+
+func (s *Server) createStripeCheckout(
+	w http.ResponseWriter,
+	r *http.Request,
+	payment domain.FiatPayment,
+	productName string,
+) {
+	successURL := fmt.Sprintf("%s/pago/exito?fiat=%s", s.config.PublicWebURL, payment.ID)
+	cancelURL := fmt.Sprintf("%s/pago/cancelado?fiat=%s", s.config.PublicWebURL, payment.ID)
+
+	checkout, err := s.stripe.CreateCheckout(r.Context(), stripe.CheckoutInput{
+		PaymentID:    payment.ID,
+		Kind:         string(payment.Kind),
+		TournamentID: payment.TournamentID,
+		PlanCode:     payment.PlanCode,
+		Wallet:       payment.Wallet,
+		AmountCents:  payment.AmountCents,
+		Currency:     payment.Currency,
+		ProductName:  productName,
+		SuccessURL:   successURL,
+		CancelURL:    cancelURL,
+	})
+	if err != nil {
+		s.logger.Error("stripe checkout", "error", err, "payment_id", payment.ID)
+		writeError(w, http.StatusBadGateway, "stripe_error", "no se pudo crear el checkout")
+		return
+	}
+
+	updated, err := s.store.UpdateFiatCheckout(r.Context(), store.UpdateFiatCheckoutParams{
+		ID:        payment.ID,
+		SessionID: checkout.ID,
+		URL:       checkout.URL,
+	})
+	if err != nil {
+		s.storeError(w, err, "update fiat checkout")
+		return
+	}
+	s.writeFiatCheckout(w, updated)
+}
+
+func (s *Server) writeFiatCheckout(w http.ResponseWriter, payment domain.FiatPayment) {
+	writeJSON(w, http.StatusCreated, fiatCheckoutResponse{
+		PaymentID:   payment.ID,
+		CheckoutURL: payment.CheckoutURL,
+		AmountCents: payment.AmountCents,
+		Currency:    payment.Currency,
+	})
+}
+
+func (s *Server) handleGetFiatPayment(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.PathValue("id"))
+	if !ids.ValidUUID(id) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "payment id must be a UUID")
+		return
+	}
+	payment, err := s.store.GetFiatPayment(r.Context(), id)
+	if err != nil {
+		s.storeError(w, err, "get fiat payment")
+		return
+	}
+	writeJSON(w, http.StatusOK, payment)
+}
+
+func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
+	if !s.stripe.Enabled() {
+		writeError(w, http.StatusServiceUnavailable, "stripe_disabled", "Stripe no está configurado")
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_body", "cannot read webhook body")
+		return
+	}
+	event, err := s.stripe.VerifyWebhook(body, r.Header.Get("Stripe-Signature"))
+	if err != nil {
+		s.logger.Warn("stripe webhook rejected", "error", err)
+		writeError(w, http.StatusBadRequest, "invalid_signature", "invalid Stripe signature")
+		return
+	}
+
+	switch event.Type {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded":
+		var session stripe.CheckoutSession
+		if err := json.Unmarshal(event.Data.Object, &session); err != nil {
+			s.logger.Error("stripe session decode", "error", err, "event_id", event.ID)
+			writeError(w, http.StatusBadRequest, "invalid_event", "invalid checkout session")
+			return
+		}
+		if session.PaymentStatus != "paid" && session.PaymentStatus != "no_payment_required" {
+			s.logger.Info("stripe session not paid", "event_id", event.ID, "status", session.PaymentStatus)
+			writeJSON(w, http.StatusOK, map[string]bool{"received": true})
+			return
+		}
+		if _, err := s.store.ConfirmFiatPayment(r.Context(), session.ID, session.PaymentIntent); err != nil {
+			if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrFiatNotPending) {
+				s.logger.Warn("stripe session ignored", "event_id", event.ID, "error", err)
+				writeJSON(w, http.StatusOK, map[string]bool{"received": true})
+				return
+			}
+			s.logger.Error("stripe confirm", "error", err, "event_id", event.ID)
+			writeError(w, http.StatusInternalServerError, "stripe_confirm", "cannot confirm payment")
+			return
+		}
+		s.logger.Info("stripe payment confirmed", "event_id", event.ID, "session_id", session.ID)
+	case "checkout.session.expired":
+		var session stripe.CheckoutSession
+		if err := json.Unmarshal(event.Data.Object, &session); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_event", "invalid checkout session")
+			return
+		}
+		if _, err := s.store.FailFiatPayment(r.Context(), session.ID, domain.FiatExpired, ""); err != nil &&
+			!errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusInternalServerError, "stripe_expire", "cannot expire payment")
+			return
+		}
+	case "payment_intent.payment_failed":
+		var intent stripe.PaymentIntent
+		if err := json.Unmarshal(event.Data.Object, &intent); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_event", "invalid payment intent")
+			return
+		}
+		if _, err := s.store.UpdateFiatStatusByPaymentIntent(
+			r.Context(), intent.ID, domain.FiatFailed,
+		); err != nil && !errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusInternalServerError, "stripe_failed", "cannot mark payment failed")
+			return
+		}
+	case "charge.refunded", "charge.dispute.created":
+		var charge stripe.Charge
+		if err := json.Unmarshal(event.Data.Object, &charge); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_event", "invalid charge")
+			return
+		}
+		status := domain.FiatRefunded
+		if event.Type == "charge.dispute.created" {
+			status = domain.FiatDisputed
+		}
+		if _, err := s.store.UpdateFiatStatusByPaymentIntent(
+			r.Context(), charge.PaymentIntent, status,
+		); err != nil && !errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusInternalServerError, "stripe_status", "cannot update payment status")
+			return
+		}
+	default:
+		s.logger.Info("stripe webhook ignored", "event_id", event.ID, "type", event.Type)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]bool{"received": true})
+}
+
 func (s *Server) paymentIntentResponse(ctx context.Context, intent domain.PaymentIntent) paymentIntentResponse {
 	response := paymentIntentResponse{
 		PaymentIntent:   intent,
@@ -438,6 +711,11 @@ func (s *Server) storeError(w http.ResponseWriter, err error, operation string) 
 	case errors.Is(err, store.ErrWinnerNotRegistered):
 		writeError(w, http.StatusConflict, "winner_not_registered",
 			"winner is not registered in the tournament")
+	case errors.Is(err, store.ErrCardPriceUnavailable):
+		writeError(w, http.StatusConflict, "card_price_unavailable",
+			"card price is not configured for this item")
+	case errors.Is(err, store.ErrFiatNotPending):
+		writeError(w, http.StatusConflict, "fiat_not_pending", "fiat payment is not pending")
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "the operation conflicts with current state")
 	default:

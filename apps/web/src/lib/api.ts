@@ -8,6 +8,7 @@ export type Tournament = {
   name: string
   game: Game
   entryFeeMicroUsdc: number
+  cardPriceCents?: number
   maxPlayers: number
   registeredPlayers: number
   status: TournamentStatus
@@ -28,6 +29,8 @@ export type PublicConfig = {
   treasuryAddress: string
   requiredConfirmations: number
   paymentsEnabled: boolean
+  cardPaymentsEnabled: boolean
+  fiatCurrency: string
   economics: Economics
   intentTtlSeconds: number
 }
@@ -61,9 +64,41 @@ export type SubscriptionPlan = {
   name: string
   description: string
   priceMicroUsdc: number
+  priceCents?: number
   periodDays: number
   active: boolean
   createdAt: string
+}
+
+export type FiatPaymentStatus =
+  | 'pending'
+  | 'paid'
+  | 'failed'
+  | 'expired'
+  | 'refund_pending'
+  | 'refunded'
+  | 'disputed'
+
+export type FiatPayment = {
+  id: string
+  provider: string
+  kind: 'tournament' | 'subscription'
+  tournamentId?: string
+  planCode?: string
+  wallet: string
+  amountCents: number
+  currency: string
+  status: FiatPaymentStatus
+  checkoutUrl?: string
+  createdAt: string
+  paidAt?: string
+}
+
+export type FiatCheckout = {
+  paymentId: string
+  checkoutUrl: string
+  amountCents: number
+  currency: string
 }
 
 export type Subscription = {
@@ -159,6 +194,30 @@ export function createSubscriptionIntent(planCode: string, wallet: string): Prom
 
 export function getSubscription(wallet: string): Promise<Subscription> {
   return apiFetch<Subscription>(`/v1/wallets/${encodeURIComponent(wallet)}/subscription`)
+}
+
+export function createFiatTournamentCheckout(
+  tournamentId: string,
+  wallet: string,
+): Promise<FiatCheckout> {
+  return apiFetch<FiatCheckout>('/v1/fiat/tournament-checkout', {
+    method: 'POST',
+    body: JSON.stringify({ tournamentId, wallet }),
+  })
+}
+
+export function createFiatSubscriptionCheckout(
+  planCode: string,
+  wallet: string,
+): Promise<FiatCheckout> {
+  return apiFetch<FiatCheckout>('/v1/fiat/subscription-checkout', {
+    method: 'POST',
+    body: JSON.stringify({ planCode, wallet }),
+  })
+}
+
+export function getFiatPayment(id: string): Promise<FiatPayment> {
+  return apiFetch<FiatPayment>(`/v1/fiat/payments/${encodeURIComponent(id)}`)
 }
 
 export function explorerTxUrl(chainId: number, txHash: string): string {

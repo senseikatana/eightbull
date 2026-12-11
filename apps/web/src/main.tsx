@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { WagmiProvider } from 'wagmi'
 import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { PaymentResult } from './components/PaymentResult'
 import { appKitOptions, wagmiConfig } from './lib/wallet'
 import './styles.css'
 
@@ -30,11 +31,13 @@ const app = appKitOptions ? (
   <App />
 )
 
+const rootView = window.location.pathname.startsWith('/pago/') ? <PaymentResult /> : app
+
 createRoot(root).render(
   <StrictMode>
     <WagmiProvider config={wagmiConfig}>
       <QueryClientProvider client={queryClient}>
-        <ErrorBoundary>{app}</ErrorBoundary>
+        <ErrorBoundary>{rootView}</ErrorBoundary>
       </QueryClientProvider>
     </WagmiProvider>
   </StrictMode>,

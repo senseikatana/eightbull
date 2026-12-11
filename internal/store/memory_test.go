@@ -27,6 +27,7 @@ func newTestStore(t *testing.T) (*Memory, time.Time) {
 		Name:              "Test Cup",
 		Game:              domain.GameEightBall,
 		EntryFeeMicroUSDC: 10_000_000,
+		CardPriceCents:    1000,
 		MaxPlayers:        2,
 		Status:            domain.TournamentOpen,
 		StartsAt:          now.Add(48 * time.Hour),
@@ -435,6 +436,98 @@ func TestSubscriptionRenewalExtendsValidity(t *testing.T) {
 	}
 	if !renewed.ValidUntil.After(original.ValidUntil) {
 		t.Fatalf("validUntil no se extendió: %s -> %s", original.ValidUntil, renewed.ValidUntil)
+	}
+}
+
+func TestFiatTournamentPayment(t *testing.T) {
+	t.Parallel()
+
+	m, now := newTestStore(t)
+	payment, err := m.CreateFiatPayment(context.Background(), CreateFiatPaymentParams{
+		Kind:         domain.FiatTournament,
+		TournamentID: "11111111-1111-4111-8111-111111111111",
+		Wallet:       testWalletA,
+		Currency:     "eur",
+		Now:          now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payment.AmountCents != 1000 || payment.Status != domain.FiatPending {
+		t.Fatalf("payment = %+v", payment)
+	}
+
+	if _, err := m.UpdateFiatCheckout(context.Background(), UpdateFiatCheckoutParams{
+		ID:        payment.ID,
+		SessionID: "cs_test_1",
+		URL:       "https://checkout.stripe.com/test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmation, err := m.ConfirmFiatPayment(context.Background(), "cs_test_1", "pi_test_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Payment.Status != domain.FiatPaid {
+		t.Fatalf("status = %s", confirmation.Payment.Status)
+	}
+	if confirmation.Registration == nil ||
+		confirmation.Registration.PaymentMethod != "fiat" ||
+		confirmation.Registration.FiatPaymentID == nil {
+		t.Fatalf("registration = %+v", confirmation.Registration)
+	}
+	if bracket := lenMust(t, m, payment.TournamentID); bracket != 1 {
+		t.Fatalf("bracket = %d", bracket)
+	}
+
+	again, err := m.ConfirmFiatPayment(context.Background(), "cs_test_1", "pi_test_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Payment.Status != domain.FiatPaid {
+		t.Fatalf("status = %s", again.Payment.Status)
+	}
+	if bracket := lenMust(t, m, payment.TournamentID); bracket != 1 {
+		t.Fatalf("bracket = %d", bracket)
+	}
+}
+
+func TestFiatSubscriptionPayment(t *testing.T) {
+	t.Parallel()
+
+	m, now := newTestStore(t)
+	payment, err := m.CreateFiatPayment(context.Background(), CreateFiatPaymentParams{
+		Kind:     domain.FiatSubscription,
+		PlanCode: "supporter",
+		Wallet:   testWalletA,
+		Currency: "eur",
+		Now:      now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payment.AmountCents != 500 {
+		t.Fatalf("amount = %d", payment.AmountCents)
+	}
+	if _, err := m.UpdateFiatCheckout(context.Background(), UpdateFiatCheckoutParams{
+		ID:        payment.ID,
+		SessionID: "cs_sub_1",
+		URL:       "https://checkout.stripe.com/sub",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	confirmation, err := m.ConfirmFiatPayment(context.Background(), "cs_sub_1", "pi_sub_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if confirmation.Subscription == nil ||
+		confirmation.Subscription.PaymentMethod != "fiat" ||
+		confirmation.Subscription.FiatPaymentID == nil {
+		t.Fatalf("subscription = %+v", confirmation.Subscription)
+	}
+	if confirmation.Subscription.Tier != "supporter" {
+		t.Fatalf("tier = %s", confirmation.Subscription.Tier)
 	}
 }
 

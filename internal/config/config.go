@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -36,6 +37,10 @@ type Config struct {
 	IndexerStartBlock     uint64
 	MCPHTTPEnabled        bool
 	AdminToken            string
+	StripeSecretKey       string
+	StripeWebhookSecret   string
+	StripeCurrency        string
+	PublicWebURL          string
 	CORSAllowedOrigins    []string
 }
 
@@ -71,6 +76,10 @@ func Load() (Config, error) {
 		EnableIndexer:         enableIndexer,
 		MCPHTTPEnabled:        mcpHTTPEnabled,
 		AdminToken:            strings.TrimSpace(os.Getenv("ADMIN_TOKEN")),
+		StripeSecretKey:       strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
+		StripeWebhookSecret:   strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET")),
+		StripeCurrency:        strings.ToLower(env("STRIPE_CURRENCY", "eur")),
+		PublicWebURL:          strings.TrimRight(env("PUBLIC_WEB_URL", "http://localhost:5173"), "/"),
 		CORSAllowedOrigins:    splitCSV(env("CORS_ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173")),
 	}
 
@@ -122,6 +131,9 @@ func Load() (Config, error) {
 	cfg.USDCAddress = normalizedUSDC
 
 	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.ValidateFiat(); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -178,6 +190,32 @@ func (c Config) ValidateIndexer() error {
 
 func (c Config) IsProduction() bool {
 	return strings.EqualFold(c.Environment, "production")
+}
+
+func (c Config) CardPaymentsEnabled() bool {
+	return c.StripeSecretKey != "" && c.StripeWebhookSecret != "" && c.PublicWebURL != ""
+}
+
+func (c Config) ValidateFiat() error {
+	if (c.StripeSecretKey == "") != (c.StripeWebhookSecret == "") {
+		return errors.New("STRIPE_SECRET_KEY y STRIPE_WEBHOOK_SECRET deben configurarse juntos")
+	}
+	if c.StripeSecretKey == "" {
+		return nil
+	}
+	if len(c.StripeCurrency) != 3 {
+		return fmt.Errorf("STRIPE_CURRENCY inválida: %q", c.StripeCurrency)
+	}
+	for _, char := range c.StripeCurrency {
+		if char < 'a' || char > 'z' {
+			return fmt.Errorf("STRIPE_CURRENCY inválida: %q", c.StripeCurrency)
+		}
+	}
+	parsed, err := url.Parse(c.PublicWebURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("PUBLIC_WEB_URL inválida: %q", c.PublicWebURL)
+	}
+	return nil
 }
 
 func defaultHTTPURL(chainID int64) string {

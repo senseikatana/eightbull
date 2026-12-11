@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react'
 import { useAccount, useSwitchChain, useWaitForTransactionReceipt, useWriteContract } from 'wagmi'
 import type { PaymentIntent, PublicConfig, Subscription, SubscriptionPlan } from '../lib/api'
 import {
+  createFiatSubscriptionCheckout,
   createSubscriptionIntent,
   explorerTxUrl,
   getPaymentIntent,
   getSubscription,
 } from '../lib/api'
 import { erc20Abi } from '../lib/erc20'
-import { formatDate, formatUsdc } from '../lib/format'
+import { formatDate, formatFiat, formatUsdc } from '../lib/format'
 import { walletConfigured } from '../lib/wallet'
 import { ConnectWalletButton } from './ConnectWalletButton'
 
@@ -32,6 +33,8 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [paying, setPaying] = useState(false)
+  const [cardLoading, setCardLoading] = useState(false)
+  const [cardError, setCardError] = useState<string | null>(null)
   const [txHash, setTxHash] = useState<`0x${string}` | undefined>()
   const [matched, setMatched] = useState(false)
   const [clock, setClock] = useState(() => Date.now())
@@ -130,6 +133,19 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
       setError(errorMessage(problem))
     } finally {
       setPaying(false)
+    }
+  }
+
+  const handleCardPay = async () => {
+    if (!address) return
+    setCardLoading(true)
+    setCardError(null)
+    try {
+      const checkout = await createFiatSubscriptionCheckout(plan.code, address)
+      window.location.assign(checkout.checkoutUrl)
+    } catch (problem) {
+      setCardError(errorMessage(problem))
+      setCardLoading(false)
     }
   }
 
@@ -260,6 +276,30 @@ export function SubscriptionDialog({ plan, config, onClose }: SubscriptionDialog
                   <p className="dialog-hint">
                     Necesitas una pequeña cantidad de ETH en Base para el gas.
                   </p>
+                )}
+
+                {config.cardPaymentsEnabled && (plan.priceCents ?? 0) > 0 && !matched && (
+                  <div className="card-payment">
+                    <span className="card-payment-divider">o paga con tarjeta</span>
+                    <button
+                      type="button"
+                      className="button button-ghost button-full"
+                      onClick={() => void handleCardPay()}
+                      disabled={cardLoading}
+                    >
+                      {cardLoading
+                        ? 'Abriendo Stripe…'
+                        : `Pagar con tarjeta · ${formatFiat(
+                            plan.priceCents ?? 0,
+                            config.fiatCurrency,
+                          )}`}
+                    </button>
+                    <p className="dialog-hint">
+                      Serás redirigido a Stripe Checkout. No compartes los datos de tu tarjeta con
+                      eightbull.
+                    </p>
+                    {cardError && <div className="dialog-message dialog-error">{cardError}</div>}
+                  </div>
                 )}
 
                 {txHash && (

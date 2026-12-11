@@ -26,6 +26,7 @@ type Memory struct {
 	subscriptions map[string]domain.Subscription
 	plans         map[string]domain.SubscriptionPlan
 	payouts       map[string]domain.PrizePayout
+	fiatPayments  map[string]domain.FiatPayment
 	cursor        uint64
 	now           func() time.Time
 }
@@ -39,6 +40,7 @@ func NewMemory(tournaments []domain.Tournament) *Memory {
 		subscriptions: make(map[string]domain.Subscription),
 		plans:         make(map[string]domain.SubscriptionPlan),
 		payouts:       make(map[string]domain.PrizePayout),
+		fiatPayments:  make(map[string]domain.FiatPayment),
 		now:           time.Now,
 	}
 	for _, tournament := range tournaments {
@@ -314,6 +316,296 @@ func (m *Memory) GetPaymentIntent(ctx context.Context, id string) (domain.Paymen
 	return intent, nil
 }
 
+func (m *Memory) CreateFiatPayment(ctx context.Context, params CreateFiatPaymentParams) (domain.FiatPayment, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	wallet, err := ethaddr.Normalize(params.Wallet)
+	if err != nil || ethaddr.IsZero(wallet) {
+		return domain.FiatPayment{}, fmt.Errorf("%w: wallet", ErrInvalid)
+	}
+	if params.Kind != domain.FiatTournament && params.Kind != domain.FiatSubscription {
+		return domain.FiatPayment{}, fmt.Errorf("%w: kind", ErrInvalid)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	now := params.Now
+	if now.IsZero() {
+		now = m.now()
+	}
+	if params.Currency == "" {
+		return domain.FiatPayment{}, fmt.Errorf("%w: currency", ErrInvalid)
+	}
+
+	if params.Kind == domain.FiatTournament {
+		tournament, ok := m.tournaments[params.TournamentID]
+		if !ok {
+			return domain.FiatPayment{}, ErrNotFound
+		}
+		if tournament.Status != domain.TournamentOpen || !tournament.StartsAt.After(now) {
+			return domain.FiatPayment{}, ErrTournamentNotOpen
+		}
+		if tournament.CardPriceCents <= 0 {
+			return domain.FiatPayment{}, ErrCardPriceUnavailable
+		}
+		if m.isRegisteredLocked(tournament.ID, wallet) {
+			return domain.FiatPayment{}, ErrAlreadyRegistered
+		}
+		if m.countRegistrationsLocked(tournament.ID)+m.countOpenIntentsLocked(tournament.ID, now)+
+			m.countPendingFiatLocked(tournament.ID) >= tournament.MaxPlayers {
+			return domain.FiatPayment{}, ErrTournamentFull
+		}
+		if existing, ok := m.findPendingFiatLocked(wallet, domain.FiatTournament, tournament.ID, ""); ok {
+			return existing, nil
+		}
+		return m.insertFiatLocked(domain.FiatTournament, tournament.ID, "", wallet,
+			tournament.CardPriceCents, params.Currency, now)
+	}
+
+	plan, ok := m.plans[params.PlanCode]
+	if !ok || !plan.Active {
+		return domain.FiatPayment{}, ErrPlanNotFound
+	}
+	if plan.PriceCents <= 0 {
+		return domain.FiatPayment{}, ErrCardPriceUnavailable
+	}
+	if existing, ok := m.findPendingFiatLocked(wallet, domain.FiatSubscription, "", plan.Code); ok {
+		return existing, nil
+	}
+	return m.insertFiatLocked(domain.FiatSubscription, "", plan.Code, wallet,
+		plan.PriceCents, params.Currency, now)
+}
+
+func (m *Memory) insertFiatLocked(
+	kind domain.FiatPaymentKind,
+	tournamentID string,
+	planCode string,
+	wallet string,
+	amountCents int64,
+	currency string,
+	now time.Time,
+) (domain.FiatPayment, error) {
+	id, err := newID()
+	if err != nil {
+		return domain.FiatPayment{}, err
+	}
+	payment := domain.FiatPayment{
+		ID:           id,
+		Provider:     "stripe",
+		Kind:         kind,
+		TournamentID: tournamentID,
+		PlanCode:     planCode,
+		Wallet:       wallet,
+		AmountCents:  amountCents,
+		Currency:     strings.ToLower(currency),
+		Status:       domain.FiatPending,
+		CreatedAt:    now,
+	}
+	m.fiatPayments[id] = payment
+	return payment, nil
+}
+
+func (m *Memory) UpdateFiatCheckout(ctx context.Context, params UpdateFiatCheckoutParams) (domain.FiatPayment, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	payment, ok := m.fiatPayments[params.ID]
+	if !ok {
+		return domain.FiatPayment{}, ErrNotFound
+	}
+	if payment.Status != domain.FiatPending {
+		return payment, nil
+	}
+	payment.ProviderSessionID = params.SessionID
+	payment.CheckoutURL = params.URL
+	m.fiatPayments[payment.ID] = payment
+	return payment, nil
+}
+
+func (m *Memory) GetFiatPayment(ctx context.Context, id string) (domain.FiatPayment, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	payment, ok := m.fiatPayments[id]
+	if !ok {
+		return domain.FiatPayment{}, ErrNotFound
+	}
+	return payment, nil
+}
+
+func (m *Memory) ConfirmFiatPayment(ctx context.Context, sessionID, paymentIntentID string) (domain.FiatConfirmation, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatConfirmation{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var payment domain.FiatPayment
+	found := false
+	for _, candidate := range m.fiatPayments {
+		if candidate.ProviderSessionID == sessionID {
+			payment = candidate
+			found = true
+			break
+		}
+	}
+	if !found {
+		return domain.FiatConfirmation{}, ErrNotFound
+	}
+	if payment.Status == domain.FiatPaid {
+		return domain.FiatConfirmation{Payment: payment}, nil
+	}
+	if payment.Status != domain.FiatPending {
+		return domain.FiatConfirmation{}, ErrFiatNotPending
+	}
+	now := m.now()
+	payment.ProviderPaymentIntent = paymentIntentID
+
+	if payment.Kind == domain.FiatTournament {
+		tournament, ok := m.tournaments[payment.TournamentID]
+		if !ok || tournament.Status == domain.TournamentCancelled {
+			return m.rejectFiatLocked(payment, "tournament is not available")
+		}
+		if m.isRegisteredLocked(tournament.ID, payment.Wallet) {
+			return m.rejectFiatLocked(payment, "wallet is already registered")
+		}
+		if m.countRegistrationsLocked(tournament.ID) >= tournament.MaxPlayers {
+			return m.rejectFiatLocked(payment, "tournament is full")
+		}
+		registrationID, err := newID()
+		if err != nil {
+			return domain.FiatConfirmation{}, err
+		}
+		registration := domain.Registration{
+			ID:            registrationID,
+			TournamentID:  tournament.ID,
+			Wallet:        payment.Wallet,
+			FiatPaymentID: &payment.ID,
+			PaymentMethod: "fiat",
+			Status:        domain.RegistrationRegistered,
+			CreatedAt:     now,
+		}
+		m.registrations[registration.ID] = registration
+		payment.Status = domain.FiatPaid
+		payment.PaidAt = &now
+		m.fiatPayments[payment.ID] = payment
+		return domain.FiatConfirmation{Payment: payment, Registration: &registration}, nil
+	}
+
+	plan, ok := m.plans[payment.PlanCode]
+	if !ok || !plan.Active {
+		return m.rejectFiatLocked(payment, "subscription plan is not available")
+	}
+	start := now
+	if existing, ok := m.subscriptions[payment.Wallet]; ok && existing.ValidUntil.After(start) {
+		start = existing.ValidUntil
+	}
+	subscription := domain.Subscription{
+		Wallet:        payment.Wallet,
+		Tier:          plan.Code,
+		FiatPaymentID: &payment.ID,
+		PaymentMethod: "fiat",
+		ValidUntil:    start.Add(time.Duration(plan.PeriodDays) * 24 * time.Hour),
+		UpdatedAt:     now,
+	}
+	m.subscriptions[payment.Wallet] = subscription
+	payment.Status = domain.FiatPaid
+	payment.PaidAt = &now
+	m.fiatPayments[payment.ID] = payment
+	return domain.FiatConfirmation{Payment: payment, Subscription: &subscription}, nil
+}
+
+func (m *Memory) FailFiatPayment(
+	ctx context.Context,
+	sessionID string,
+	status domain.FiatPaymentStatus,
+	reason string,
+) (domain.FiatPayment, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for id, payment := range m.fiatPayments {
+		if payment.ProviderSessionID != sessionID {
+			continue
+		}
+		if payment.Status == domain.FiatPending {
+			payment.Status = status
+			m.fiatPayments[id] = payment
+		}
+		return payment, nil
+	}
+	return domain.FiatPayment{}, ErrNotFound
+}
+
+func (m *Memory) UpdateFiatStatusByPaymentIntent(
+	ctx context.Context,
+	paymentIntentID string,
+	status domain.FiatPaymentStatus,
+) (domain.FiatPayment, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.FiatPayment{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for id, payment := range m.fiatPayments {
+		if payment.ProviderPaymentIntent == paymentIntentID {
+			payment.Status = status
+			m.fiatPayments[id] = payment
+			return payment, nil
+		}
+	}
+	return domain.FiatPayment{}, ErrNotFound
+}
+
+func (m *Memory) rejectFiatLocked(payment domain.FiatPayment, reason string) (domain.FiatConfirmation, error) {
+	payment.Status = domain.FiatRefundPending
+	m.fiatPayments[payment.ID] = payment
+	return domain.FiatConfirmation{Payment: payment, Reason: reason}, nil
+}
+
+func (m *Memory) findPendingFiatLocked(
+	wallet string,
+	kind domain.FiatPaymentKind,
+	tournamentID string,
+	planCode string,
+) (domain.FiatPayment, bool) {
+	for _, payment := range m.fiatPayments {
+		if payment.Wallet != wallet || payment.Kind != kind || payment.Status != domain.FiatPending {
+			continue
+		}
+		if kind == domain.FiatTournament && payment.TournamentID == tournamentID {
+			return payment, true
+		}
+		if kind == domain.FiatSubscription && payment.PlanCode == planCode {
+			return payment, true
+		}
+	}
+	return domain.FiatPayment{}, false
+}
+
+func (m *Memory) countPendingFiatLocked(tournamentID string) int {
+	count := 0
+	for _, payment := range m.fiatPayments {
+		if payment.Kind == domain.FiatTournament && payment.TournamentID == tournamentID &&
+			payment.Status == domain.FiatPending {
+			count++
+		}
+	}
+	return count
+}
+
 func (m *Memory) ConfirmEvent(ctx context.Context, event domain.ChainEvent) (domain.Confirmation, error) {
 	if err := ctx.Err(); err != nil {
 		return domain.Confirmation{}, err
@@ -427,12 +719,13 @@ func (m *Memory) applyTournamentLocked(
 		return domain.Confirmation{}, idErr
 	}
 	registration := domain.Registration{
-		ID:           registrationID,
-		TournamentID: tournament.ID,
-		Wallet:       event.From,
-		TxHash:       event.TxHash,
-		Status:       domain.RegistrationRegistered,
-		CreatedAt:    now,
+		ID:            registrationID,
+		TournamentID:  tournament.ID,
+		Wallet:        event.From,
+		TxHash:        event.TxHash,
+		PaymentMethod: "crypto",
+		Status:        domain.RegistrationRegistered,
+		CreatedAt:     now,
 	}
 	m.registrations[registration.ID] = registration
 
@@ -469,11 +762,12 @@ func (m *Memory) applySubscriptionLocked(
 	}
 	validUntil := start.Add(time.Duration(plan.PeriodDays) * 24 * time.Hour)
 	subscription := domain.Subscription{
-		Wallet:     event.From,
-		Tier:       plan.Code,
-		TxHash:     event.TxHash,
-		ValidUntil: validUntil,
-		UpdatedAt:  now,
+		Wallet:        event.From,
+		Tier:          plan.Code,
+		TxHash:        event.TxHash,
+		PaymentMethod: "crypto",
+		ValidUntil:    validUntil,
+		UpdatedAt:     now,
 	}
 	m.subscriptions[event.From] = subscription
 
