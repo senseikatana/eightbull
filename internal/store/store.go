@@ -1,0 +1,65 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/senseikatana/eightbull/internal/domain"
+)
+
+var (
+	ErrNotFound            = errors.New("not found")
+	ErrConflict            = errors.New("conflict")
+	ErrInvalid             = errors.New("invalid input")
+	ErrTournamentNotOpen   = errors.New("tournament is not open")
+	ErrTournamentFull      = errors.New("tournament is full")
+	ErrAlreadyRegistered   = errors.New("wallet is already registered")
+	ErrTooManyOpenIntents  = errors.New("too many open payment intents")
+	ErrPlanNotFound        = errors.New("subscription plan not found")
+	ErrPayoutLocked        = errors.New("payout is already approved or sent")
+	ErrWinnerNotRegistered = errors.New("winner is not registered in the tournament")
+)
+
+const (
+	DefaultIntentTTL        = 30 * time.Minute
+	IntentMatchGrace        = 10 * time.Minute
+	MaxOpenIntentsPerWallet = 3
+)
+
+type CreatePaymentIntentParams struct {
+	Kind         domain.PaymentIntentKind
+	TournamentID string
+	PlanCode     string
+	Wallet       string
+	Now          time.Time
+	TTL          time.Duration
+}
+
+// Store es la frontera de persistencia. Las escrituras de negocio ocurren en ConfirmEvent,
+// que debe ser atómica e idempotente por tx_hash.
+type Store interface {
+	Ping(ctx context.Context) error
+	Close()
+
+	ListTournaments(ctx context.Context) ([]domain.Tournament, error)
+	GetTournament(ctx context.Context, id string) (domain.Tournament, error)
+	ListBracket(ctx context.Context, tournamentID string) ([]domain.Registration, error)
+	ListSubscriptionPlans(ctx context.Context) ([]domain.SubscriptionPlan, error)
+
+	CreatePaymentIntent(ctx context.Context, params CreatePaymentIntentParams) (domain.PaymentIntent, error)
+	GetPaymentIntent(ctx context.Context, id string) (domain.PaymentIntent, error)
+
+	ConfirmEvent(ctx context.Context, event domain.ChainEvent) (domain.Confirmation, error)
+	GetEvent(ctx context.Context, txHash string) (domain.ChainEvent, error)
+
+	Escrow(ctx context.Context) (domain.Escrow, error)
+	GetSubscription(ctx context.Context, wallet string) (domain.Subscription, error)
+
+	SettleTournament(ctx context.Context, tournamentID string, winners []domain.SettlementWinner) ([]domain.PrizePayout, error)
+	ListPayouts(ctx context.Context, tournamentID string) ([]domain.PrizePayout, error)
+	MarkPayoutSent(ctx context.Context, payoutID string, txHash string) (domain.PrizePayout, error)
+
+	GetCursor(ctx context.Context) (uint64, error)
+	SetCursor(ctx context.Context, block uint64) error
+}

@@ -1,0 +1,256 @@
+# Arquitectura — eightbull
+
+Documento de referencia técnica del MVP. Si hay conflicto con `AGENTS.md`, manda `AGENTS.md` para
+las reglas operativas y este documento para el diseño.
+
+## Principios
+
+1. **La cadena es la fuente de verdad del pago.** El backend no acepta capturas de pantalla ni
+   webhooks de terceros como prueba de pago.
+2. **Idempotencia por `tx_hash`.** Una transacción produce como máximo una fila en `chain_events` y
+   como máximo una inscripción.
+3. **No custodial.** La wallet firma en el cliente; el servidor solo verifica direcciones, importes
+   y confirmaciones. Nunca almacena seeds ni claves privadas.
+4. **Una sola cadena.** Base mainnet o Base Sepolia. USDC únicamente.
+5. **MCP read-only.** Ninguna tool puede firmar, transferir ni aprobar pagos.
+6. **Una sola política económica.** El reparto 80/15/5 vive en `internal/prizes`.
+
+## Vista de componentes
+
+```text
+┌──────────────┐      firma       ┌──────────────────────┐
+│  apps/web    │ ───────────────▶ │  Wallet del jugador  │
+│  React 19    │                  │  Reown AppKit/wagmi  │
+└──────┬───────┘                  └──────────┬───────────┘
+       │ HTTP                                │ USDC Transfer
+       ▼                                     ▼
+┌──────────────────────────────────────────────────────────┐
+│                    cmd/eightbull-core                    │
+│  ┌──────────┐  ┌───────────┐  ┌────────┐  ┌───────────┐  │
+│  │ API HTTP │  │  Indexer  │  │  MCP   │  │ Migrator  │  │
+│  └────┬─────┘  └─────┬─────┘  └───┬────┘  └─────┬─────┘  │
+│       └──────────────┴────────────┴─────────────┘        │
+│                          │                               │
+│                    store.Store                           │
+└──────────────────────────┬───────────────────────────────┘
+                           ▼
+                 PostgreSQL 16 (Docker)
+
+RPC: Base proxyd / RPC público
+  - WebSocket: señal de baja latencia para logs Transfer
+  - HTTP eth_getLogs: catch-up, cursor y confirmaciones
+```
+
+El binario Go es único. Los comandos son `serve`, `index`, `mcp`, `migrate` y `version`.
+`serve` no inicia el indexer por defecto: usa `ENABLE_INDEXER=true` o el comando `index` en un
+proceso separado. Sin indexer, los intents se crean pero no se confirman inscripciones.
+
+El núcleo C++ se compila como librería estática y se prueba con CTest. En este MVP el servicio Go no
+ejecuta las reglas del juego: almacena torneos, pagos y brackets. La integración launcher/JWT y el
+render quedan para la siguiente fase.
+
+## Flujo de pago
+
+`payment_intents` tiene dos tipos: `tournament` y `subscription`. Ambos usan el mismo importe exacto
+(`precio + salt`) y la misma clave de idempotencia.
+
+### Torneo
+
+1. La web pide `POST /v1/payment-intents` con `{tournamentId, wallet}`.
+2. El backend bloquea el torneo, comprueba plazas y crea un `payment_intent` con:
+   - `amount_micro_usdc = entry_fee + salt`, con `salt` entre 1 y 999.
+   - `expires_at = now + 30 min`.
+3. La web muestra el importe exacto y la tesorería. El jugador firma `transfer(treasury, amount)`.
+4. El indexer busca logs `Transfer` con `to = treasury` y `token = USDC`.
+5. Cuando el bloque tiene `REQUIRED_CONFIRMATIONS`, el indexer llama a `ConfirmEvent`.
+6. `ConfirmEvent`:
+   - inserta el evento con `ON CONFLICT (tx_hash) DO NOTHING`;
+   - si no insertó y el evento existente ya está conciliado, lo devuelve sin volver a acreditar;
+   - si no insertó pero el evento está `unmatched`, reintenta la conciliación usando el timestamp
+     de primera observación del evento (no un intent creado después);
+   - busca un intent abierto con `wallet = from`, `amount = amount`, creado antes del evento y
+     todavía vigente;
+   - si es de torneo, bloquea el torneo, comprueba plazas/duplicados y crea la inscripción;
+   - si es de suscripción, valida el plan y hace upsert en `wallet_subscriptions` extendiendo
+     `valid_until` desde la fecha vigente o desde ahora.
+7. La web hace polling de `GET /v1/payment-intents/{id}` hasta ver `matched`.
+
+### Suscripción voluntaria
+
+1. La web pide `GET /v1/subscription-plans`.
+2. El jugador elige plan y la web pide `POST /v1/subscription-intents`.
+3. El flujo de pago es idéntico al de torneo, con `kind = 'subscription'` y `plan_code`.
+4. Al confirmar, el indexer actualiza `wallet_subscriptions` con el tier y `valid_until`.
+5. Renovar el mismo plan genera otro intent; el periodo se extiende, no se solapa.
+
+El salt evita que dos jugadores paguen exactamente lo mismo en la misma ventana y permite conciliar
+sin memo on-chain ni contrato propio. El índice único parcial
+`(wallet, amount_micro_usdc) WHERE status = 'open'` impide colisiones. La conciliación acepta un
+margen de 10 minutos después de `expires_at` para cubrir el lag del indexer, pero nunca acepta un
+intent creado después de la primera observación del pago.
+
+## Idempotencia y confirmaciones
+
+- `chain_events.tx_hash` es `UNIQUE`.
+- `registrations.tx_hash` también es `UNIQUE` y referencia al evento.
+- `payment_intents.matched_tx_hash` es `UNIQUE`.
+- El cursor del indexer se guarda en `indexer_state` (`logs_cursor`).
+- Si `INDEXER_START_BLOCK=0` y no hay cursor, el indexer cubre los últimos ~30 minutos de bloques
+  (900 bloques en Base) para no escanear desde génesis ni perder pagos recientes. Para backfill hay
+  que fijar un bloque inicial explícito.
+- Si el proceso cae después de insertar el evento y antes de avanzar el cursor, al reiniciar vuelve
+  a leer el bloque. `ON CONFLICT DO NOTHING` evita duplicados; si el evento quedó `unmatched`, el
+  reintento intenta conciliarlo con intents creados antes de la primera observación del pago.
+- `REQUIRED_CONFIRMATIONS` por defecto es 12. Un bloque es seguro cuando
+  `head - block + 1 >= REQUIRED_CONFIRMATIONS`.
+- El WebSocket solo despierta al indexer; la fuente de verdad es `eth_getLogs` vía HTTP. Si el
+  socket se corta, el polling sigue avanzando.
+- Limitación conocida: un reorg más profundo que `REQUIRED_CONFIRMATIONS` requiere reconciliación
+  manual. La tool `audit_reorg_confirmations` ayuda a detectarlo, pero no lo revierte.
+
+## Esquema PostgreSQL
+
+| Tabla | Responsabilidad |
+| --- | --- |
+| `chain_events` | Transfer normalizado, `tx_hash` único, estado e intent asociado. |
+| `tournaments` | Torneo, juego, entry fee, plazas, estado y fecha. |
+| `subscription_plans` | Planes voluntarios (Supporter, Club, Founder), precio y periodo. |
+| `payment_intents` | Importe exacto reservado por wallet; `kind` torneo/suscripción. |
+| `registrations` | Inscripción confirmada; única por torneo y wallet. |
+| `wallet_subscriptions` | Tier de suscripción de club, con `tx_hash` único. |
+| `prize_payouts` | Propuestas de premio; `sent` exige operación multisig externa. |
+| `indexer_state` | Cursor de bloques procesados. |
+| `schema_migrations` | Versiones aplicadas por el migrator. |
+
+Migraciones en `db/migrations/*.sql`, embebidas con `//go:embed`. Seed demo en
+`db/seeds/demo.sql` (no se aplica automáticamente).
+
+## API HTTP
+
+| Método | Ruta | Descripción |
+| --- | --- | --- |
+| `GET` | `/healthz` | Healthcheck con ping a la base. |
+| `GET` | `/v1/config` | Chain ID, USDC, tesorería, confirmaciones y política 80/15/5. |
+| `GET` | `/v1/tournaments` | Torneos con plazas ocupadas. |
+| `GET` | `/v1/tournaments/{id}` | Detalle de torneo. |
+| `GET` | `/v1/tournaments/{id}/bracket` | Inscripciones confirmadas. |
+| `GET` | `/v1/subscription-plans` | Planes voluntarios activos. |
+| `GET` | `/v1/events/{txHash}` | Evento, confirmaciones y flag `safe`. |
+| `GET` | `/v1/wallets/{wallet}/subscription` | Tier de suscripción. |
+| `GET` | `/v1/escrow` | Saldo confirmado, pendiente y pagado. |
+| `GET` | `/v1/policy/economics` | Política económica. |
+| `POST` | `/v1/payment-intents` | Crea o reutiliza un intent de torneo. |
+| `POST` | `/v1/subscription-intents` | Crea o reutiliza un intent de suscripción. |
+| `GET` | `/v1/payment-intents/{id}` | Estado del intent (torneo o suscripción). |
+| `POST` | `/v1/admin/tournaments/{id}/settle` | Registra ganadores y propone premios (Bearer `ADMIN_TOKEN`). |
+| `GET` | `/v1/admin/tournaments/{id}/payouts` | Consulta propuestas de premio (admin). |
+| `POST` | `/v1/admin/payouts/{id}/sent` | Registra el `txHash` de una salida multisig (admin). |
+| `POST` | `/mcp` | MCP Streamable HTTP (JSON). |
+
+La API no firma transacciones. La liquidación de premios requiere un panel administrativo
+autenticado y, para el envío real, multisig fuera del software.
+
+## MCP
+
+Transportes:
+
+- `eightbull-core mcp`: JSON-RPC por stdio, una línea por mensaje.
+- `POST /mcp`: JSON-RPC por HTTP. Devuelve `application/json`; los clientes que exigen SSE puro
+  necesitan un proxy compatible.
+
+Tools:
+
+| Tool | Entrada | Uso |
+| --- | --- | --- |
+| `verify_tx_idempotency` | `txHash` | Existencia, estado y seguridad del evento. |
+| `get_tournament_bracket_status` | `tournamentId` | Torneo e inscripciones. |
+| `query_wallet_subscription_tier` | `wallet` | Tier y vigencia. |
+| `estimate_l2_gas_and_payout` | `entryFeeMicroUsdc`, `players` | Reparto y gas estimado. |
+| `audit_reorg_confirmations` | `txHash` | Confirmaciones vs umbral. |
+| `list_subscription_plans` | — | Planes voluntarios activos. |
+| `get_tournament_payouts` | `tournamentId` | Propuestas y estado de premios. |
+
+Resources:
+
+- `chain://base/escrow-balance`
+- `db://tournaments/active-brackets`
+
+Guardrails:
+
+- No hay tools de escritura.
+- No hay claves ni seeds en el proceso MCP.
+- Los pagos de premios están fuera del alcance del agente y del backend.
+
+## Frontend
+
+- React 19 + Vite + TypeScript.
+- Reown AppKit v2 sobre wagmi/viem.
+- Sin project ID, la app arranca en modo lectura y muestra la configuración faltante.
+- El usuario firma `transfer` de USDC; la web nunca pide la seed.
+- La política 80/15/5 y la tesorería vienen de `/v1/config`, no están hardcodeadas.
+- El polling del intent se detiene al ver `matched`.
+- Suscripciones: planes desde `/v1/subscription-plans` y pago por `/v1/subscription-intents`.
+- Mesa 3D: `apps/web/public/game/` contiene el build MIT de Cliff Pyles. Se abre en un iframe a
+  pantalla completa y emite `game-ready`/`game-over` por `postMessage`. El resultado es de práctica;
+  no se envía solo a un torneo. PixiJS se carga desde `esm.sh`; para producción hay que vendorizarlo.
+- La mesa 3D usa su propio referee en JavaScript y **no es la autoridad del torneo**. El núcleo C++
+  sigue siendo la referencia de reglas para el launcher; el organizador registra el resultado.
+- La atribución y la licencia están en `apps/web/public/game/NOTICE.md`.
+
+## Operación
+
+```bash
+cp .env.example .env
+docker compose up -d postgres
+go run ./cmd/eightbull-core migrate
+./scripts/seed-demo.sh
+go run ./cmd/eightbull-core serve
+```
+
+El binario carga `.env` del directorio actual sin sobrescribir variables ya exportadas. Para
+desactivarlo: `EIGHTBULL_SKIP_DOTENV=1`. `HTTP_ADDR` por defecto es `127.0.0.1:8080`; en producción
+se pone `:8080` detrás del reverse proxy.
+
+Configura `ADMIN_TOKEN` para habilitar `/v1/admin/*`. Sin token, la liquidación y el registro de
+pagos multisig quedan deshabilitados (503).
+
+Para indexar en un proceso separado:
+
+```bash
+go run ./cmd/eightbull-core index
+```
+
+Para release:
+
+```bash
+./scripts/Assembly-strict.sh
+```
+
+## Seguridad y límites
+
+- `TREASURY_ADDRESS` debe ser una multisig operada por hardware wallets, no una wallet personal.
+- El backend no tiene claves privadas. Si se compromete, no puede mover fondos.
+- `ADMIN_TOKEN` es obligatorio para liquidar torneos; no se expone al frontend ni se commitea.
+- Los logs no deben imprimir `.env`, seeds, tokens ni cabeceras de autorización.
+- El backend solo propone premios. El envío real se firma con multisig y se registra después con
+  el `txHash` externo. No hay custodia ni pago automático.
+- Nunca se cobra a un perdedor después del partido: la entrada se paga por adelantado. Un modelo de
+  “paga solo si pierdes” sin depósito requeriría contrato de escrow, firma EIP-712 o custodia, y no
+  está en este MVP.
+- La suscripción es voluntaria y no promete premios ni rentabilidad.
+- Rate limiting de la API y del MCP HTTP queda pendiente para producción; el despliegue actual
+  asume un reverse proxy con límites.
+- El MVP limita a 3 intents abiertos por wallet y 30 solicitudes de payment intent por minuto e IP.
+  Es una defensa básica en memoria; un despliegue serio necesita rate limiting distribuido y WAF.
+  Detrás de un reverse proxy hay que preservar la IP real en `RemoteAddr`; no se confía en
+  `X-Forwarded-For` por defecto.
+- Antes de mainnet: revisión legal por jurisdicción, KYC/AML si aplica, términos de torneo,
+  política de reembolsos y juego responsable.
+- No se promete prize pool sobre intents abiertos: solo sobre eventos confirmados.
+- Crear un payment intent no requiere firma de wallet; es una reserva sin fondos. Un atacante
+  podría reservar plazas con direcciones ajenas. El límite por wallet/IP reduce el abuso; para
+  producción conviene exigir una firma EIP-712 o una sesión autenticada.
+- Los pagos no conciliados o rechazados quedan en la tesorería y requieren un proceso de reembolso
+  manual. El MVP no ejecuta refunds automáticos.
+- TLS y rate limiting distribuido deben terminar en el reverse proxy/WAF de producción; este
+  binario no implementa TLS.

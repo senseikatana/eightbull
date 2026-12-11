@@ -1,0 +1,154 @@
+<!doctype html>
+<!--!
+  Eight Ball
+  Copyright (c) 2026 Cliff Pyles
+  Released under the MIT License: https://opensource.org/license/mit
+  Original: https://codepen.io/editor/cliffpyles/pen/01a1fbe8-00be-7f3f-ba5a-04e4faf36552
+-->
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="author" content="Cliff Pyles" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/game/fonts.css" />
+    <link rel="stylesheet" href="/game/app/styles.531b8f1b52bf11b531e7.css" />
+    <script type="importmap">
+    {
+      "imports": {
+        "@pixi/3d": "https://esm.sh/@pixi/3d@0.1.0?deps=pixi.js@8.23.0",
+        "@pixi/3d/": "https://esm.sh/@pixi/3d@0.1.0/",
+        "@pixi/3d/extras": "https://esm.sh/@pixi/3d@0.1.0/extras?deps=pixi.js@8.23.0",
+        "pixi.js": "https://esm.sh/pixi.js@8.23.0",
+        "pixi.js/": "https://esm.sh/pixi.js@8.23.0/"
+      }
+    }
+    </script>
+  </head>
+  <body>
+    <main id="hall" class="hall" aria-busy="true">
+      <p id="startup-status" class="chalkboard" role="status"></p>
+
+      <header class="marquee" hidden>
+        <section class="seat" data-seat="0" aria-live="polite">
+          <h2 class="seat__name"></h2>
+          <p class="seat__group"></p>
+          <ul class="seat__balls" aria-label=""></ul>
+        </section>
+
+        <div class="stand">
+          <p class="call" role="status" aria-live="polite"></p>
+          <p class="stand__hint"></p>
+          <div class="gauge" role="img" aria-label="" data-state="idle">
+            <span class="gauge__pips" aria-hidden="true"></span>
+            <span class="gauge__value" aria-hidden="true"></span>
+          </div>
+          <div class="keys" role="group">
+            <button class="key key--view" type="button">
+              <svg data-when="overhead" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M2.75 12S6.25 6.25 12 6.25 21.25 12 21.25 12 17.75 17.75 12 17.75 2.75 12 2.75 12z"
+                />
+                <circle cx="12" cy="12" r="2.5" />
+              </svg>
+              <svg data-when="behind" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3.5" y="7" width="17" height="10" rx="1.75" />
+                <path d="M12 7v10" />
+              </svg>
+              <svg data-when="strike" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m5.5 12.5 4.25 4.25L18.5 7.75" />
+              </svg>
+              <span class="key__label" data-when="strike"></span>
+            </button>
+            <button class="key key--sound" type="button" aria-pressed="true">
+              <svg data-when="on" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 10v4h3L11.5 17.5v-11L7.5 10z" />
+                <path d="M15 9.5a3.5 3.5 0 0 1 0 5" />
+                <path d="M17.5 7a7 7 0 0 1 0 10" />
+              </svg>
+              <svg data-when="off" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 10v4h3L11.5 17.5v-11L7.5 10z" />
+                <path d="m15.5 9.5 5 5m0-5-5 5" />
+              </svg>
+            </button>
+            <button class="key key--settings" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4 7h9.5M18.5 7H20M4 12h3.5M12.5 12H20M4 17h11.5M20 17h0"
+                />
+                <circle cx="16" cy="7" r="2" />
+                <circle cx="10" cy="12" r="2" />
+                <circle cx="18" cy="17" r="2" />
+              </svg>
+            </button>
+            <button class="key key--rack" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4.75 20 18.5H4z" />
+                <circle class="solid" cx="12" cy="13.5" r="1.6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <section class="seat" data-seat="1" aria-live="polite">
+          <h2 class="seat__name"></h2>
+          <p class="seat__group"></p>
+          <ul class="seat__balls" aria-label=""></ul>
+        </section>
+      </header>
+
+      <dialog class="sheet" aria-labelledby="sheet-title">
+        <form class="sheet__form" method="dialog">
+          <header class="sheet__head">
+            <h2 id="sheet-title" class="sheet__title"></h2>
+            <button
+              class="key key--done sheet__done"
+              type="submit"
+              value="done"
+            >
+              <span class="key__label"></span>
+            </button>
+          </header>
+          <div class="sheet__body"></div>
+          <footer class="sheet__foot">
+            <button class="sheet__reset" type="button"></button>
+            <p class="sheet__note"></p>
+          </footer>
+        </form>
+      </dialog>
+    </main>
+
+    <template id="ball-chip">
+      <li class="chip"><span class="chip__no"></span></li>
+    </template>
+
+    <script>
+      (function () {
+        var report = function (detail) {
+          var board = document.getElementById("startup-status");
+          if (!board) return;
+          board.dataset.state = "failed";
+          board.textContent = "The table could not be set up. " + detail;
+        };
+        window.addEventListener(
+          "error",
+          function (event) {
+            var source = event.target && event.target.src;
+            report(source ? "A script did not load: " + source : event.message);
+          },
+          true
+        );
+        window.addEventListener("unhandledrejection", function (event) {
+          report(
+            String((event.reason && event.reason.message) || event.reason)
+          );
+        });
+      })();
+    </script>
+    <script type="module" src="/game/app/main.3e38ea04c6b21230a382.js"></script>
+  </body>
+</html>
