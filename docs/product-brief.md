@@ -47,6 +47,7 @@ después del partido.
 - API HTTP de lectura + creación de payment intents + suscripciones + liquidación admin.
 - MCP read-only con herramientas de verificación, consulta, planes y payouts.
 - Frontend React con Reown AppKit; el usuario firma en su wallet.
+- Web multiidioma (español, inglés y catalán) con selector, detección del navegador y persistencia local.
 - Mesa de 8-ball 3D jugable (motor MIT de Cliff Pyles) como práctica local.
 - Migraciones PostgreSQL versionadas y seed de torneos demo.
 
