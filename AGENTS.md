@@ -64,6 +64,14 @@ Nx/Turborepo: directorios planos y scripts explícitos.
 13. El backend solo **propone** premios. El envío real exige multisig + hardware wallet y se
     registra después con el `txHash` externo. Nunca se cobra a un perdedor después del partido:
     la entrada se paga por adelantado o no se juega.
+14. El pago con tarjeta es **opción A**: Stripe Checkout cobra en EUR a la cuenta de la tesorería y
+    no convierte a USDC. La inscripción/suscripción se concilia igual que un pago cripto, pero la
+    clave de idempotencia es el `checkout.session.id`/`payment_intent.id` de Stripe. eightbull nunca
+    recibe ni almacena el número de tarjeta; se apoya en el Checkout alojado de Stripe.
+15. El webhook `/v1/stripe/webhook` exige firma `Stripe-Signature` válida (HMAC con
+    `STRIPE_WEBHOOK_SECRET`, tolerancia de 5 minutos) y es el único camino que marca un
+    `fiat_payment` como `paid`. La API de creación de checkout solo reserva el importe; no cobra.
+    Sin `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET` la UI oculta el pago con tarjeta.
 
 ## Comandos canónicos
 
@@ -78,6 +86,7 @@ Nx/Turborepo: directorios planos y scripts explícitos.
 | Todos los tests Go | `go test ./...` |
 | Un solo test | `go test ./internal/indexer -run TestIdempotency` |
 | Release + checksum | `./scripts/Assembly-strict.sh` |
+| Webhook Stripe en local | `stripe listen --forward-to localhost:8080/v1/stripe/webhook` |
 
 No improvises variantes (`pnpm`, `npm`, `make`) mientras estos no existan: si faltan, créalos con
 esos nombres. El frontend usa Bun 1.4+ y `bun.lock`; no se commitea `node_modules/`.
@@ -106,6 +115,10 @@ esos nombres. El frontend usa Bun 1.4+ y `bun.lock`; no se commitea `node_module
 6. El servicio expone estado por HTTP y MCP (torneos, brackets, tier, escrow, política 80/15/5).
 7. El launcher del juego emitirá un JWT solo si el `txHash` está confirmado; el binario lo valida
    local. Esto queda fuera del MVP inicial.
+8. Alternativa con tarjeta (opción A): la web pide `POST /v1/fiat/tournament-checkout` (o
+   `.../subscription-checkout`); el servidor reserva un `fiat_payment` y devuelve la URL de Stripe
+   Checkout. Stripe cobra en EUR y envía un webhook firmado; `ConfirmFiatPayment` crea la
+   inscripción o activa la suscripción con el mismo esquema de idempotencia que un pago cripto.
 
 ## Trampas conocidas
 

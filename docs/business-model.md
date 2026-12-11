@@ -42,6 +42,9 @@ recurrencia, no de un único torneo grande.
   gas. Esa fricción es real y debe resolverse con paymaster/smart account o con un “gas sponsor” del
   local antes de escalar.
 - Si se usa fiat on-ramp, el proveedor cobra comisión. No se debe esconder en el entry fee.
+- Tarjeta (Stripe Checkout, opción A): ~1,5 % + 0,25 € por tarjeta EEE, 3,15 % + 0,25 €
+  internacional y 20 € por disputa. En tickets de 5–20 € el coste fijo pesa más que el porcentaje;
+  el precio fiat (`card_price_cents`) debe absorberlo y no confundirse con el entry fee en USDC.
 - La conciliación manual es el coste oculto más caro. El payment intent con salt existe para
   eliminarla.
 

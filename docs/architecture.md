@@ -89,6 +89,49 @@ sin memo on-chain ni contrato propio. El índice único parcial
 margen de 10 minutos después de `expires_at` para cubrir el lag del indexer, pero nunca acepta un
 intent creado después de la primera observación del pago.
 
+## Pago con tarjeta (Stripe, opción A)
+
+Stripe Checkout cobra en EUR a la cuenta de la tesorería. **No** convierte a USDC: la entrada queda
+en fiat y los premios se siguen pagando en USDC con multisig. Es la única integración de tarjeta
+soportada por el MVP; `fiat_payments` y `payment_intents` son tablas distintas y no se mezclan.
+
+### Flujo de torneo
+
+1. La web pide `POST /v1/fiat/tournament-checkout` con `{tournamentId, wallet}`.
+2. El backend bloquea el torneo, comprueba plazas/duplicados y crea un `fiat_payment`
+   (`kind = 'tournament'`, `amount_cents = tournaments.card_price_cents`). Si ya existe uno
+   `pending` para esa wallet y torneo, reutiliza su checkout.
+3. El backend crea la sesión con la API de Stripe (`mode=payment`, `client_reference_id` y
+   `metadata[fiat_payment_id]`) y persiste `provider_session_id` y `checkout_url`.
+4. La web redirige a la URL de Stripe Checkout. La tarjeta se introduce en el dominio de Stripe.
+5. Stripe llama a `POST /v1/stripe/webhook`. El servidor valida `Stripe-Signature` (HMAC-SHA256,
+   tolerancia de 5 minutos) y, si `checkout.session.completed` trae `payment_status = paid`,
+   llama a `ConfirmFiatPayment`.
+6. `ConfirmFiatPayment` bloquea el pago por `provider_session_id`, comprueba plazas/duplicados y
+   crea la inscripción (`payment_method = 'fiat'`, `fiat_payment_id`). Es idempotente: un segundo
+   webhook con el mismo `session.id` devuelve el pago ya `paid` sin duplicar la inscripción.
+7. La web vuelve a `/pago/exito?fiat={id}` y hace polling de `GET /v1/fiat/payments/{id}`.
+
+El mismo flujo con `POST /v1/fiat/subscription-checkout` y `{planCode, wallet}` activa
+`wallet_subscriptions` con `payment_method = 'fiat'` y extiende `valid_until` desde la fecha vigente.
+
+Estados: `pending → paid`, o `failed`/`expired` si Stripe falla o la sesión caduca. Si al confirmar
+el torneo ya no admite plazas o la wallet ya estaba inscrita, el pago pasa a `refund_pending` y se
+devuelve el motivo; el reembolso se hace desde el panel de Stripe. `charge.refunded` y
+`charge.dispute.created` actualizan el pago a `refunded`/`disputed`.
+
+### Configuración
+
+| Variable | Uso |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Clave secreta (`sk_...`). Sin ella, el pago con tarjeta queda desactivado. |
+| `STRIPE_WEBHOOK_SECRET` | Secreto `whsec_...` del endpoint de webhook. Obligatorio para aceptar webhooks. |
+| `STRIPE_CURRENCY` | Moneda de cobro (ISO-4217, por defecto `eur`). |
+| `PUBLIC_WEB_URL` | Base de las URLs de éxito/cancelación (`/pago/exito`, `/pago/cancelado`). |
+
+`GET /v1/config` publica `cardPaymentsEnabled` y `fiatCurrency`; la web solo muestra el botón de
+tarjeta cuando hay precio fiat (`cardPriceCents`/`priceCents > 0`) y Stripe está configurado.
+
 ## Idempotencia y confirmaciones
 
 - `chain_events.tx_hash` es `UNIQUE`.
@@ -116,8 +159,9 @@ intent creado después de la primera observación del pago.
 | `tournaments` | Torneo, juego, entry fee, plazas, estado y fecha. |
 | `subscription_plans` | Planes voluntarios (Supporter, Club, Founder), precio y periodo. |
 | `payment_intents` | Importe exacto reservado por wallet; `kind` torneo/suscripción. |
-| `registrations` | Inscripción confirmada; única por torneo y wallet. |
-| `wallet_subscriptions` | Tier de suscripción de club, con `tx_hash` único. |
+| `fiat_payments` | Checkout de Stripe (tarjeta) para torneo/suscripción; idempotencia por `provider_session_id`. |
+| `registrations` | Inscripción confirmada; única por torneo y wallet. Pago cripto o fiat. |
+| `wallet_subscriptions` | Tier de suscripción de club, con `tx_hash` o `fiat_payment_id`. |
 | `prize_payouts` | Propuestas de premio; `sent` exige operación multisig externa. |
 | `indexer_state` | Cursor de bloques procesados. |
 | `schema_migrations` | Versiones aplicadas por el migrator. |
@@ -130,7 +174,7 @@ Migraciones en `db/migrations/*.sql`, embebidas con `//go:embed`. Seed demo en
 | Método | Ruta | Descripción |
 | --- | --- | --- |
 | `GET` | `/healthz` | Healthcheck con ping a la base. |
-| `GET` | `/v1/config` | Chain ID, USDC, tesorería, confirmaciones y política 80/15/5. |
+| `GET` | `/v1/config` | Chain ID, USDC, tesorería, confirmaciones, política 80/15/5 y estado de tarjeta. |
 | `GET` | `/v1/tournaments` | Torneos con plazas ocupadas. |
 | `GET` | `/v1/tournaments/{id}` | Detalle de torneo. |
 | `GET` | `/v1/tournaments/{id}/bracket` | Inscripciones confirmadas. |
@@ -142,6 +186,10 @@ Migraciones en `db/migrations/*.sql`, embebidas con `//go:embed`. Seed demo en
 | `POST` | `/v1/payment-intents` | Crea o reutiliza un intent de torneo. |
 | `POST` | `/v1/subscription-intents` | Crea o reutiliza un intent de suscripción. |
 | `GET` | `/v1/payment-intents/{id}` | Estado del intent (torneo o suscripción). |
+| `POST` | `/v1/fiat/tournament-checkout` | Crea la sesión de Stripe Checkout para una inscripción. |
+| `POST` | `/v1/fiat/subscription-checkout` | Crea la sesión de Stripe Checkout para una suscripción. |
+| `GET` | `/v1/fiat/payments/{id}` | Estado del pago con tarjeta. |
+| `POST` | `/v1/stripe/webhook` | Webhook firmado de Stripe (único que confirma un pago fiat). |
 | `POST` | `/v1/admin/tournaments/{id}/settle` | Registra ganadores y propone premios (Bearer `ADMIN_TOKEN`). |
 | `GET` | `/v1/admin/tournaments/{id}/payouts` | Consulta propuestas de premio (admin). |
 | `POST` | `/v1/admin/payouts/{id}/sent` | Registra el `txHash` de una salida multisig (admin). |

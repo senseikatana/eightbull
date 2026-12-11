@@ -27,6 +27,8 @@ como práctica; la autoridad del torneo es el organizador + reglas WPA, no el re
   comunitario. El porcentaje se aplica en `internal/prizes` y se expone por API.
 - **Suscripción voluntaria:** planes Supporter (5 USDC/mes), Club (15 USDC/mes) y Founder
   (50 USDC/mes), pagados en USDC sobre Base.
+- **Pago con tarjeta:** entrada y suscripción en EUR vía Stripe Checkout (opción A). El cobro va a la
+  cuenta de la organización; eightbull no convierte a USDC ni almacena datos de tarjeta.
 - **Licencia B2B:** 49–199 €/mes por local según volumen, marca y soporte.
 - **Coaching con IA (fase posterior):** freemium; no es requisito del MVP y nunca firma pagos.
 
@@ -40,6 +42,7 @@ después del partido.
 - Base Sepolia por defecto; Base mainnet solo con configuración explícita.
 - USDC ERC-20 transfer a tesorería; sin contrato propio.
 - Payment intent con importe exacto (precio + salt de micro-USDC) para torneos y suscripciones.
+- Checkout con tarjeta (Stripe) para torneos y suscripciones, conciliado por webhook firmado.
 - Indexer idempotente con `tx_hash` único y `N` confirmaciones.
 - API HTTP de lectura + creación de payment intents + suscripciones + liquidación admin.
 - MCP read-only con herramientas de verificación, consulta, planes y payouts.

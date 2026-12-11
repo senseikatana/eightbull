@@ -3,12 +3,16 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +20,7 @@ import (
 	"github.com/senseikatana/eightbull/internal/config"
 	"github.com/senseikatana/eightbull/internal/domain"
 	"github.com/senseikatana/eightbull/internal/store"
+	"github.com/senseikatana/eightbull/internal/stripe"
 )
 
 const (
@@ -52,6 +57,7 @@ func newTestServer(t *testing.T, cfg config.Config) (*Server, *store.Memory) {
 		Name:              "Test Cup",
 		Game:              domain.GameEightBall,
 		EntryFeeMicroUSDC: 10_000_000,
+		CardPriceCents:    1000,
 		MaxPlayers:        8,
 		Status:            domain.TournamentOpen,
 		StartsAt:          now.Add(24 * time.Hour),
@@ -135,6 +141,106 @@ func TestFiatCheckoutDisabledWithoutStripe(t *testing.T) {
 		"wallet":       testWallet,
 	})
 	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestFiatCheckoutConfirmsRegistrationViaWebhook(t *testing.T) {
+	t.Parallel()
+
+	stripeServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/checkout/sessions" {
+			t.Fatalf("stripe path = %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"cs_test_api","url":"https://checkout.stripe.com/c/pay/cs_test_api"}`))
+	}))
+	defer stripeServer.Close()
+
+	cfg := testConfig(t)
+	cfg.StripeSecretKey = "sk_test_api"
+	cfg.StripeWebhookSecret = "whsec_test_api"
+	cfg.StripeCurrency = "eur"
+	cfg.PublicWebURL = "http://localhost:5173"
+	server, _ := newTestServer(t, cfg)
+	server.stripe = stripe.NewWithBaseURL(cfg.StripeSecretKey, cfg.StripeWebhookSecret, stripeServer.URL)
+	handler := server.Handler()
+
+	created := request(t, handler, http.MethodPost, "/v1/fiat/tournament-checkout", map[string]string{
+		"tournamentId": "11111111-1111-4111-8111-111111111111",
+		"wallet":       testWallet,
+	})
+	if created.Code != http.StatusCreated {
+		t.Fatalf("status = %d: %s", created.Code, created.Body.String())
+	}
+	var checkout fiatCheckoutResponse
+	if err := json.NewDecoder(created.Body).Decode(&checkout); err != nil {
+		t.Fatal(err)
+	}
+	if checkout.CheckoutURL == "" || checkout.AmountCents != 1000 || checkout.Currency != "eur" {
+		t.Fatalf("checkout = %+v", checkout)
+	}
+
+	payload := []byte(`{"id":"evt_api","type":"checkout.session.completed","data":{"object":` +
+		`{"id":"cs_test_api","payment_status":"paid","payment_intent":"pi_test_api"}}}`)
+	timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+	mac := hmac.New(sha256.New, []byte(cfg.StripeWebhookSecret))
+	_, _ = mac.Write([]byte(timestamp + "." + string(payload)))
+	signature := hex.EncodeToString(mac.Sum(nil))
+
+	webhook := httptest.NewRequest(http.MethodPost, "/v1/stripe/webhook", bytes.NewReader(payload))
+	webhook.Header.Set("Stripe-Signature", "t="+timestamp+",v1="+signature)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, webhook)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("webhook status = %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	fetched := request(t, handler, http.MethodGet, "/v1/fiat/payments/"+checkout.PaymentID, nil)
+	if fetched.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", fetched.Code, fetched.Body.String())
+	}
+	var payment domain.FiatPayment
+	if err := json.NewDecoder(fetched.Body).Decode(&payment); err != nil {
+		t.Fatal(err)
+	}
+	if payment.Status != domain.FiatPaid || payment.ProviderPaymentIntent != "pi_test_api" {
+		t.Fatalf("payment = %+v", payment)
+	}
+
+	bracket := request(t, handler, http.MethodGet,
+		"/v1/tournaments/11111111-1111-4111-8111-111111111111/bracket", nil)
+	if bracket.Code != http.StatusOK {
+		t.Fatalf("bracket status = %d: %s", bracket.Code, bracket.Body.String())
+	}
+	var bracketBody struct {
+		Registrations []domain.Registration `json:"registrations"`
+	}
+	if err := json.NewDecoder(bracket.Body).Decode(&bracketBody); err != nil {
+		t.Fatal(err)
+	}
+	if len(bracketBody.Registrations) != 1 ||
+		bracketBody.Registrations[0].PaymentMethod != "fiat" ||
+		bracketBody.Registrations[0].FiatPaymentID == nil {
+		t.Fatalf("registrations = %+v", bracketBody.Registrations)
+	}
+}
+
+func TestStripeWebhookRejectsBadSignature(t *testing.T) {
+	t.Parallel()
+
+	cfg := testConfig(t)
+	cfg.StripeSecretKey = "sk_test_api"
+	cfg.StripeWebhookSecret = "whsec_test_api"
+	cfg.PublicWebURL = "http://localhost:5173"
+	server, _ := newTestServer(t, cfg)
+
+	webhook := httptest.NewRequest(http.MethodPost, "/v1/stripe/webhook",
+		strings.NewReader(`{"id":"evt","type":"checkout.session.completed","data":{"object":{}}}`))
+	webhook.Header.Set("Stripe-Signature", "t=1,v1=deadbeef")
+	recorder := httptest.NewRecorder()
+	server.Handler().ServeHTTP(recorder, webhook)
+	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d: %s", recorder.Code, recorder.Body.String())
 	}
 }

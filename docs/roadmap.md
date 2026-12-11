@@ -12,6 +12,7 @@
 - [x] Payment intents para entry fees y suscripciones voluntarias.
 - [x] Liquidación de torneo con propuestas 80/15/5 y registro de txHash multisig.
 - [x] Frontend React 19 con Reown AppKit, suscripciones y flujo de pago USDC.
+- [x] Pago con tarjeta vía Stripe Checkout (opción A) con webhook firmado y conciliación idempotente.
 - [x] Mesa de 8-ball 3D MIT autoalojada y puente `postMessage`.
 - [x] Scripts `verify.sh` y `Assembly-strict.sh`.
 - [x] Tests unitarios Go y C++; build de web.

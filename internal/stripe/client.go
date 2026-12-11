@@ -35,6 +35,15 @@ func New(secretKey, webhookSecret string) *Client {
 	}
 }
 
+// NewWithBaseURL permite apuntar el cliente a un servidor de pruebas.
+func NewWithBaseURL(secretKey, webhookSecret, baseURL string) *Client {
+	client := New(secretKey, webhookSecret)
+	if trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/"); trimmed != "" {
+		client.apiBase = trimmed
+	}
+	return client
+}
+
 func (c *Client) Enabled() bool {
 	return c.secretKey != "" && c.webhookSecret != ""
 }
