@@ -122,6 +122,7 @@ de Cliff Pyles, con física TypeScript portada de pooltool, adaptado para eightb
 - Acepta nombres por query string (`?p1=...&p2=...`).
 - El segundo jugador lo controla un oponente automático; tú solo juegas el asiento 1.
 - El rival tiene dificultad ajustable (Fácil, Normal, Difícil) en Ajustes.
+- Al empezar su turno, el rival orienta el taco hacia la jugada elegida; la espera ocurre con la puntería ya puesta.
 - Emite `eightbull:game-ready` y `eightbull:game-over` por `postMessage` al contenedor React.
 - PixiJS se carga desde `esm.sh`; para producción conviene vendorizarlo.
 - Atribución y licencia en `apps/web/public/game/NOTICE.md`.

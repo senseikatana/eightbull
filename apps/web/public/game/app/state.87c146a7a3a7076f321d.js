@@ -468,7 +468,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         automate: (act) => {
             automating.on = true;
             try {
-                act();
+                return act();
             }
             finally {
                 automating.on = false;

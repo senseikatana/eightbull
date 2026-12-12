@@ -88,7 +88,7 @@ const shoot = (store, table, plan) => {
     store.setPower(plan.power);
     store.shoot();
 };
-const play = (store, table, settings) => {
+const choose = (store, table, settings) => {
     const profile = profileOf(settings);
     if (store.session().game.inHand !== "none") {
         const spot = bestSpot(store.session(), table, profile.minCut);
@@ -108,13 +108,14 @@ const play = (store, table, settings) => {
         ? []
         : [first, ...choices.filter((plan) => plan !== first), ...options.slice(profile.pick, 8)];
     for (const plan of ordered) {
-        store.aimAt(plan.heading + noise(profile.aimError));
+        const heading = plan.heading + noise(profile.aimError);
+        store.aimAt(heading);
         if (!store.reach().blocked) {
-            shoot(store, table, {
-                ...plan,
-                power: clamp(plan.power + noise(profile.powerError), config.opponent.minPower, config.opponent.maxPower)
-            });
-            return;
+            return {
+                heading,
+                power: clamp(plan.power + noise(profile.powerError), config.opponent.minPower, config.opponent.maxPower),
+                at: plan.at
+            };
         }
     }
     const cue = at(session.balls[CUE]);
@@ -122,36 +123,45 @@ const play = (store, table, settings) => {
         .map((id) => at(session.balls[id]))
         .sort((a, b) => gap(a, cue) - gap(b, cue))[0];
     if (!nearest)
-        return;
+        return undefined;
     const aim = Math.atan2(nearest.y - cue.y, nearest.x - cue.x);
     const power = clamp(0.3 + gap(nearest, cue) / table.length, 0.35, 0.7);
     for (const offset of [0, 0.12, -0.12, 0.24, -0.24]) {
-        store.aimAt(aim + offset + noise(profile.aimError));
+        const heading = aim + offset + noise(profile.aimError);
+        store.aimAt(heading);
         if (!store.reach().blocked) {
-            shoot(store, table, {
+            return {
+                heading,
                 power: clamp(power + noise(profile.powerError), config.opponent.minPower, config.opponent.maxPower)
-            });
-            return;
+            };
         }
     }
+    return undefined;
 };
 export const openOpponent = (store, table, settings) => {
     let waited = 0;
     let target = 0;
+    let plan = null;
     return (seconds) => {
         const { phase, game } = store.session();
         if (!config.opponent.enabled || phase !== "aiming" || game.winner !== undefined || game.shooter !== config.opponent.seat) {
             waited = 0;
             target = 0;
+            plan = null;
             return;
         }
-        if (waited === 0)
+        if (plan === null) {
+            plan = { choice: store.automate(() => choose(store, table, settings)) };
             target = config.opponent.think + Math.random() * config.opponent.thinkJitter;
+        }
         waited += seconds;
         if (waited < target)
             return;
         waited = 0;
         target = 0;
-        store.automate(() => play(store, table, settings));
+        const { choice } = plan;
+        plan = null;
+        if (choice !== undefined)
+            store.automate(() => shoot(store, table, choice));
     };
 };
