@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.1] - 2026-12-12
+
+Maintenance release with 1 change.
+
+- 📝 docs(store): add allowedMethods, canonical and from `1bf5ea7`
+  - `.env.example`
+  - `AGENTS.md`
+  - `cmd/eightbull-core/main.go`
+  - `db/migrations/0005_indexer_wal.sql`
+  - `docs/architecture.md`
+  - `internal/config/config.go`
+  - `internal/indexer/indexer.go`
+  - `internal/indexer/indexer_test.go`
+  - `internal/rpc/client.go`
+  - `internal/rpc/engine.go`
+  - `internal/rpc/engine_test.go`
+  - `internal/store/memory.go`
+  - `internal/store/postgres.go`
+  - `internal/store/postgres_wal_integration_test.go`
+  - `internal/store/store.go`
+  - `internal/store/wal_test.go`
+- 🐛 fix(web): traduce el mensaje de error genérico de los diálogos de pago `eca4738`
+- 📝 docs(product): multiidioma en el alcance del MVP `295a412`
+- 🚀 feat(web): multiidioma español, inglés y catalán `f0d9858`
+- 📝 docs(stripe): ADR de pago con tarjeta y cobertura del webhook `c0fdea6`
+- 💄 style(store): add cancelled, cardPrice and charge `663dfb5`
+
 ## [0.2.0] - 2026-12-11
 
 Highlights: feat(web): multiidioma español, inglés y catalán and fix(web): traduce el mensaje de error genérico de los diálogos de pago, plus 2 more changes.
