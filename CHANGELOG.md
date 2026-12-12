@@ -7,6 +7,80 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.3] - 2026-12-12
+
+Highlights: feat(app): mover la blanca con Ctrl + flechas and fix(app): blanca fuera de la mesa cuenta como falta, plus 7 more changes.
+
+- 🚀 feat(app): mover la blanca con Ctrl + flechas `563fc98`
+  - `README.md`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/locales/ca.eightbull.js`
+  - `apps/web/public/game/app/locales/en.3c0b7a3f7b8553a25f6c.js`
+  - `apps/web/public/game/app/locales/es.eightbull.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/views.57530dc41479ca50ed6e.js`
+- 🚀 feat(app): el rival apunta antes de tirar `8e2b118`
+  - `README.md`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/opponent.2ccabcd3c99ea8e6d435.js`
+  - `apps/web/public/game/app/opponent.a2b3c483dfc6721b5414.js`
+  - `apps/web/public/game/app/state.87c146a7a3a7076f321d.js`
+- 🚀 feat(app): dificultad del rival y medidor de fuerza en vivo `3e1cc0d`
+  - `README.md`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/locales/ca.eightbull.js`
+  - `apps/web/public/game/app/locales/en.3c0b7a3f7b8553a25f6c.js`
+  - `apps/web/public/game/app/locales/es.eightbull.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/opponent.73d1b5355ec7496702b6.js`
+  - `apps/web/public/game/app/opponent.a2b3c483dfc6721b5414.js`
+  - `apps/web/public/game/app/settings-view.a6fc7bfa514f82e2df8a.js`
+  - `apps/web/public/game/app/settings.65e9856fe1adbbdeb72b.js`
+  - `apps/web/public/game/app/views.57530dc41479ca50ed6e.js`
+- 🐛 fix(app): blanca fuera de la mesa cuenta como falta `18a3598`
+  - `apps/web/public/game/app/state.87c146a7a3a7076f321d.js`
+- 🐛 fix(app): el rival golpea con la animación del taco `a339c6e`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/opponent.73d1b5355ec7496702b6.js`
+  - `apps/web/public/game/app/opponent.e1a762cc34cd63492631.js`
+- 📝 docs(web): despliegue en Cloudflare Workers con dominio propio `9209d8c`
+  - `README.md`
+  - `apps/web/wrangler.jsonc`
+- 🚀 feat(app): salto de la blanca con flechas arriba/abajo `7987ebd`
+  - `README.md`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/game/reach.2b577addc9ddfb3f64fb.js`
+  - `apps/web/public/game/app/locales/ca.eightbull.js`
+  - `apps/web/public/game/app/locales/en.3c0b7a3f7b8553a25f6c.js`
+  - `apps/web/public/game/app/locales/es.eightbull.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/physics/simulate.01393a75a3a2cea74af5.js`
+  - `apps/web/public/game/app/state.87c146a7a3a7076f321d.js`
+- 🚀 feat(app): aviso de turno del rival y espera configurable `2c64f37`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/locales/ca.eightbull.js`
+  - `apps/web/public/game/app/locales/en.3c0b7a3f7b8553a25f6c.js`
+  - `apps/web/public/game/app/locales/es.eightbull.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/opponent.061f479a20302d856128.js`
+  - `apps/web/public/game/app/opponent.e1a762cc34cd63492631.js`
+  - `apps/web/public/game/app/styles.531b8f1b52bf11b531e7.css`
+  - `apps/web/public/game/app/views.57530dc41479ca50ed6e.js`
+- 🚀 feat(app): oponente automático y controles de teclado completos `55f8595`
+  - `README.md`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/game/rules.5e1f3ff7e657496e584c.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+  - `apps/web/public/game/app/opponent.061f479a20302d856128.js`
+  - `apps/web/public/game/app/settings.65e9856fe1adbbdeb72b.js`
+  - `apps/web/public/game/app/state.87c146a7a3a7076f321d.js`
+
 ## [0.2.2] - 2026-12-12
 
 Maintenance release with 1 change.
