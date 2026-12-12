@@ -14,8 +14,6 @@ const R = poolBall.radius;
 const at = (state) => ({ x: state.kinematics.position[0], y: state.kinematics.position[1] });
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const live = (balls) => Object.keys(balls).filter((id) => id !== CUE && balls[id].motion !== "pocketed");
-const speedOf = (power) => config.shot.minSpeed +
-    (config.shot.maxSpeed - config.shot.minSpeed) * power ** config.shot.curve;
 const noise = () => (Math.random() * 2 - 1) * config.opponent.aimError;
 const onCloth = ({ x, y }, table) => x >= R && x <= table.width - R && y >= R && y <= table.length - R;
 const distanceToSegment = (p, a, b) => {
@@ -83,7 +81,8 @@ const breakPlan = (session) => {
 };
 const shoot = (store, table, plan) => {
     store.callPocket(plan.at ?? table.pockets[0]);
-    store.strike(speedOf(plan.power));
+    store.setPower(plan.power);
+    store.shoot();
 };
 const play = (store, table) => {
     if (store.session().game.inHand !== "none") {
