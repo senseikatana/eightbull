@@ -19,6 +19,8 @@ Este directorio contiene una versión autoalojada del proyecto **Eight Ball** de
 - Se añadió una traducción al español (`locales/es.eightbull.js`).
 - Oponente automático en el asiento 2 (`opponent.*.js`): elige bola y tronera con geometría de bola fantasma, coloca la blanca cuando hay bola en mano y golpea con efecto centrado. Los controles humanos quedan bloqueados en su turno. Se desactiva con `config.opponent.enabled`.
 - El oponente espera antes de tirar (`config.opponent.think` + `thinkJitter`) y la barra central muestra un aviso animado de que está pensando.
+- El oponente tiene tres dificultades (`settings.opponent`: `easy`, `normal`, `hard`) con error de puntería, error de fuerza y selección de jugada propios.
+- La barra central muestra la fuerza en vivo mientras se carga el tiro y mantiene la fuerza real unos segundos después del golpe.
 - Regla por defecto: rompe el ganador de la partida anterior (`rules.breaker: "winner"`).
 - `P` declara la tronera del 8 ciclando las seis; `C` devuelve el efecto al centro; `V` cambia la vista; `Espacio`/`Enter` golpean también con la marca de efecto activa.
 - `↑`/`↓` levantan el taco hasta `shot.maxLift` y la blanca salta por encima de las bolas delanteras (`shot.hopLift`, `shot.hopRange`, `shot.hopHeight`). El simulador omite los contactos de la blanca mientras está en el aire y añade un evento `land`.

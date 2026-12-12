@@ -149,8 +149,12 @@ export const openSettingsSheet = (settings, strings, opener) => {
         toggle(assists.placementGuides.label, assists.placementGuides.hint, (s) => s.assists.placementGuides, (on) => setAssist({ placementGuides: on })),
         toggle(assists.shootingView.label, assists.shootingView.hint, (s) => s.assists.shootingView, (on) => setAssist({ shootingView: on }))
     ];
-    body.replaceChildren(section(text.players, names), section(text.rules, ruleFields), section(text.assists, assistFields));
-    const fields = [...names, ...ruleFields, ...assistFields];
+    const rival = text.opponentFields;
+    const opponentFields = [
+        choice(rival.difficulty.label, rival.difficulty.hint, rival.difficulty.options, (s) => s.opponent, (value) => settings.change({ opponent: value }))
+    ];
+    body.replaceChildren(section(text.players, names), section(text.opponent, opponentFields), section(text.rules, ruleFields), section(text.assists, assistFields));
+    const fields = [...names, ...opponentFields, ...ruleFields, ...assistFields];
     const sync = (current) => fields.forEach((field) => field.sync(current));
     settings.subscribe(sync);
     sync(settings.current());

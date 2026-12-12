@@ -71,6 +71,14 @@ export const en = {
         reset: "Standard rules",
         resetHint: "Puts every rule and assist back to the standard game. Names stay.",
         players: "Players",
+        opponent: "Opponent",
+        opponentFields: {
+            difficulty: {
+                label: "Difficulty",
+                hint: "The harder it is, the better the opponent plays.",
+                options: { easy: "Easy", normal: "Normal", hard: "Hard" }
+            }
+        },
         rules: "House rules",
         assists: "Assists",
         nameLabel: (seat) => `${seat} name`,

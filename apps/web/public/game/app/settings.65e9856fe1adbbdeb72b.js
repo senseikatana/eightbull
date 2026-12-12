@@ -14,7 +14,8 @@ export const DEFAULT_ASSISTS = {
 export const DEFAULT_SETTINGS = {
     rules: STANDARD_RULES,
     names: ["", ""],
-    assists: DEFAULT_ASSISTS
+    assists: DEFAULT_ASSISTS,
+    opponent: "easy"
 };
 export const NAME_LIMIT = 16;
 const STORAGE_KEY = "eight-ball.settings";
@@ -46,7 +47,8 @@ export const soundSettings = (raw) => {
             aimGuide: pick(assists.aimGuide, ["full", "contact", "off"], DEFAULT_ASSISTS.aimGuide),
             placementGuides: flag(assists.placementGuides, DEFAULT_ASSISTS.placementGuides),
             shootingView: flag(assists.shootingView, DEFAULT_ASSISTS.shootingView)
-        }
+        },
+        opponent: pick(kept.opponent, ["easy", "normal", "hard"], DEFAULT_SETTINGS.opponent)
     };
 };
 const readSettings = () => {
@@ -81,10 +83,11 @@ export const openSettings = () => {
     };
     return {
         current: () => held.settings,
-        change: ({ rules, names, assists }) => replace({
+        change: ({ rules, names, assists, opponent }) => replace({
             rules: { ...held.settings.rules, ...rules },
             names: names ?? held.settings.names,
-            assists: { ...held.settings.assists, ...assists }
+            assists: { ...held.settings.assists, ...assists },
+            opponent: opponent ?? held.settings.opponent
         }),
         reset: () => replace({ ...DEFAULT_SETTINGS, names: held.settings.names }),
         subscribe: (listener) => {

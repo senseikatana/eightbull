@@ -14,7 +14,11 @@ const R = poolBall.radius;
 const at = (state) => ({ x: state.kinematics.position[0], y: state.kinematics.position[1] });
 const gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const live = (balls) => Object.keys(balls).filter((id) => id !== CUE && balls[id].motion !== "pocketed");
-const noise = () => (Math.random() * 2 - 1) * config.opponent.aimError;
+const noise = (error) => (Math.random() * 2 - 1) * error;
+const profileOf = (settings) => {
+    const name = settings?.current?.().opponent;
+    return config.opponent.levels[name] ?? config.opponent.levels.normal;
+};
 const onCloth = ({ x, y }, table) => x >= R && x <= table.width - R && y >= R && y <= table.length - R;
 const distanceToSegment = (p, a, b) => {
     const dx = b.x - a.x;
@@ -23,7 +27,7 @@ const distanceToSegment = (p, a, b) => {
     return gap(p, { x: a.x + dx * t, y: a.y + dy * t });
 };
 const pathClear = (from, to, balls, ignore) => live(balls).every((id) => id === ignore || distanceToSegment(at(balls[id]), from, to) >= 2 * R);
-const plansFor = (balls, cue, targets, table) => {
+const plansFor = (balls, cue, targets, table, minCut) => {
     const plans = [];
     targets.forEach((id) => {
         const ball = at(balls[id]);
@@ -37,7 +41,7 @@ const plansFor = (balls, cue, targets, table) => {
             if (toGhost < 1e-6 || !onCloth(ghost, table))
                 return;
             const cut = ((ghost.x - cue.x) * dir.x + (ghost.y - cue.y) * dir.y) / toGhost;
-            if (cut < config.opponent.minCut)
+            if (cut < minCut)
                 return;
             if (!pathClear(ball, pocket, balls, id) || !pathClear(cue, ghost, balls, id))
                 return;
@@ -53,7 +57,7 @@ const plansFor = (balls, cue, targets, table) => {
     return plans.sort((a, b) => b.score - a.score);
 };
 const targetsOf = (session) => targetsFor(session.game).filter((id) => session.balls[id].motion !== "pocketed");
-const bestSpot = (session, table) => {
+const bestSpot = (session, table, minCut) => {
     const { balls } = session;
     const edge = R * 1.5;
     const far = session.game.inHand === "kitchen" ? table.length * rackLayout.headString : table.length - edge;
@@ -63,7 +67,7 @@ const bestSpot = (session, table) => {
             const spot = { x, y };
             if (!live(balls).every((id) => gap(at(balls[id]), spot) >= 2 * R * 1.1))
                 continue;
-            const top = plansFor(balls, spot, targetsOf(session), table)[0];
+            const top = plansFor(balls, spot, targetsOf(session), table, minCut)[0];
             if (top && (!best || top.score > best.score))
                 best = { spot, score: top.score };
         }
@@ -84,9 +88,10 @@ const shoot = (store, table, plan) => {
     store.setPower(plan.power);
     store.shoot();
 };
-const play = (store, table) => {
+const play = (store, table, settings) => {
+    const profile = profileOf(settings);
     if (store.session().game.inHand !== "none") {
-        const spot = bestSpot(store.session(), table);
+        const spot = bestSpot(store.session(), table, profile.minCut);
         if (spot)
             store.placeCue(spot);
     }
@@ -94,11 +99,21 @@ const play = (store, table) => {
     const targets = targetsOf(session);
     const options = session.game.breaking
         ? [breakPlan(session)]
-        : plansFor(session.balls, at(session.balls[CUE]), targets, table);
-    for (const plan of options.slice(0, 8)) {
-        store.aimAt(plan.heading + noise());
+        : plansFor(session.balls, at(session.balls[CUE]), targets, table, profile.minCut);
+    const choices = options.slice(0, Math.max(1, profile.pick));
+    const first = choices.length > 0
+        ? choices[Math.floor(Math.random() * choices.length)]
+        : undefined;
+    const ordered = first === undefined
+        ? []
+        : [first, ...choices.filter((plan) => plan !== first), ...options.slice(profile.pick, 8)];
+    for (const plan of ordered) {
+        store.aimAt(plan.heading + noise(profile.aimError));
         if (!store.reach().blocked) {
-            shoot(store, table, plan);
+            shoot(store, table, {
+                ...plan,
+                power: clamp(plan.power + noise(profile.powerError), config.opponent.minPower, config.opponent.maxPower)
+            });
             return;
         }
     }
@@ -111,14 +126,16 @@ const play = (store, table) => {
     const aim = Math.atan2(nearest.y - cue.y, nearest.x - cue.x);
     const power = clamp(0.3 + gap(nearest, cue) / table.length, 0.35, 0.7);
     for (const offset of [0, 0.12, -0.12, 0.24, -0.24]) {
-        store.aimAt(aim + offset + noise());
+        store.aimAt(aim + offset + noise(profile.aimError));
         if (!store.reach().blocked) {
-            shoot(store, table, { power });
+            shoot(store, table, {
+                power: clamp(power + noise(profile.powerError), config.opponent.minPower, config.opponent.maxPower)
+            });
             return;
         }
     }
 };
-export const openOpponent = (store, table) => {
+export const openOpponent = (store, table, settings) => {
     let waited = 0;
     let target = 0;
     return (seconds) => {
@@ -135,6 +152,6 @@ export const openOpponent = (store, table) => {
             return;
         waited = 0;
         target = 0;
-        store.automate(() => play(store, table));
+        store.automate(() => play(store, table, settings));
     };
 };

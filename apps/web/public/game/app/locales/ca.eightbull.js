@@ -72,6 +72,14 @@ export const ca = {
         reset: "Regles estàndard",
         resetHint: "Retorna regles i ajudes al joc estàndard. Els noms es mantenen.",
         players: "Jugadors",
+        opponent: "Rival",
+        opponentFields: {
+            difficulty: {
+                label: "Dificultat",
+                hint: "Com més difícil, millor juga el rival.",
+                options: { easy: "Fàcil", normal: "Normal", hard: "Difícil" }
+            }
+        },
         rules: "Regles de la casa",
         assists: "Ajudes",
         nameLabel: (seat) => `Nom de ${seat}`,

@@ -121,6 +121,7 @@ de Cliff Pyles, con física TypeScript portada de pooltool, adaptado para eightb
 - Se abre desde **Jugar** o **Mesa de práctica**.
 - Acepta nombres por query string (`?p1=...&p2=...`).
 - El segundo jugador lo controla un oponente automático; tú solo juegas el asiento 1.
+- El rival tiene dificultad ajustable (Fácil, Normal, Difícil) en Ajustes.
 - Emite `eightbull:game-ready` y `eightbull:game-over` por `postMessage` al contenedor React.
 - PixiJS se carga desde `esm.sh`; para producción conviene vendorizarlo.
 - Atribución y licencia en `apps/web/public/game/NOTICE.md`.
@@ -155,6 +156,10 @@ apuntado y la fuerza son continuos.
 
 Con `callEight` activo (por defecto) no se puede golpear hasta declarar tronera para el 8: con
 teclado, `P` recorre las troneras hasta dejar marcada la que quieres.
+
+La barra central se enciende mientras cargas el tiro (manteniendo `Espacio`/`Enter` o arrastrando el
+taco) y muestra el porcentaje de fuerza en vivo. Después del golpe se queda unos segundos con la
+fuerza real.
 
 `↑` levanta el taco hasta 20° y `↓` lo baja. Al golpear con el taco levantado, la blanca salta por
 encima de las bolas que tiene delante y aterriza unos 21–42 cm más allá, según la elevación. Sirve

@@ -111,23 +111,51 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
     const seen = {
         phase: store.session().phase,
         holding: "none",
-        fade: 0
+        fade: 0,
+        level: undefined
     };
-    const showPower = (power) => {
+    const levelOf = (power) => {
         const { minSpeed, maxSpeed, curve } = config.shot;
-        const level = (minSpeed + (maxSpeed - minSpeed) * power ** curve) / maxSpeed;
+        return (minSpeed + (maxSpeed - minSpeed) * power ** curve) / maxSpeed;
+    };
+    const paint = (level) => {
         const percent = Math.round(level * 100);
-        window.clearTimeout(seen.fade);
-        light(0);
-        void gauge.offsetWidth;
-        gauge.dataset.state = "shown";
         light(Math.max(level, 1 / PIPS));
         gauge.setAttribute("aria-label", strings.controls.power(percent));
         gaugeValue.textContent = String(percent);
+    };
+    const showPower = (power) => {
+        window.clearTimeout(seen.fade);
+        seen.level = -1;
+        light(0);
+        void gauge.offsetWidth;
+        gauge.dataset.state = "shown";
+        paint(levelOf(power));
         seen.fade = window.setTimeout(() => {
+            seen.fade = 0;
             gauge.dataset.state = "idle";
             light(0);
         }, config.shot.gaugeHold);
+    };
+    const aimPower = (power) => {
+        if (power === undefined) {
+            if (seen.fade !== 0 || seen.level === undefined)
+                return;
+            seen.level = undefined;
+            gauge.dataset.state = "idle";
+            light(0);
+            gaugeValue.textContent = "";
+            return;
+        }
+        const level = levelOf(power);
+        const rounded = Math.round(level * PIPS);
+        if (seen.level === rounded)
+            return;
+        seen.level = rounded;
+        window.clearTimeout(seen.fade);
+        seen.fade = 0;
+        gauge.dataset.state = "shown";
+        paint(level);
     };
     const scoreboard = need(document, ".marquee");
     const rail = need(scoreboard, ".keys");
@@ -234,6 +262,7 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
         hold: (holding) => {
             seen.holding = holding;
             render();
-        }
+        },
+        aim: aimPower
     };
 };

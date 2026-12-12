@@ -28,7 +28,7 @@ import { buildTableScene } from "/game/app/scene/table.c3d7883905851fa373e0.js";
 import { keepSaved, readSave } from "/game/app/save.aa4dbb61d809c768354f.js";
 import { openSettings } from "/game/app/settings.65e9856fe1adbbdeb72b.js";
 import { openStore } from "/game/app/state.87c146a7a3a7076f321d.js";
-import { openOpponent } from "/game/app/opponent.73d1b5355ec7496702b6.js";
+import { openOpponent } from "/game/app/opponent.a2b3c483dfc6721b5414.js";
 import { openHall, openScoreboard } from "/game/app/views.57530dc41479ca50ed6e.js";
 /* ------------------------------------------------------------
    Errors
@@ -659,6 +659,15 @@ const wireInput = (stage, store, table, board, settings) => {
             dragging: drag.kind === "place",
             blocked: placing.blocked
         }),
+        power: () => {
+            if (key.since > 0)
+                return keyPull() / shot.pullBack;
+            if (held.on)
+                return held.deepest / shot.pullBack;
+            if (drag.kind === "grip" || drag.kind === "swipe")
+                return stroke.deepest / shot.pullBack;
+            return undefined;
+        },
         draw: (session, seconds) => {
             const step = Math.min(1, (seconds - shown.at) * shot.heldEase);
             shown.at = seconds;
@@ -765,7 +774,7 @@ const open = async () => {
     store.onImpact(sound.play);
     ["pointerdown", "keydown"].forEach((kind) => window.addEventListener(kind, sound.wake, { once: true }));
     const input = wireInput(stage, store, table, board, settings);
-    const opponent = openOpponent(store, table);
+    const opponent = openOpponent(store, table, settings);
     const warming = { frames: config.lamp.warmFrames };
     stage.onFrame((delta) => {
         effects.develop(performance.now() / 1000);
@@ -780,12 +789,14 @@ const open = async () => {
         const aiming = session.phase === "aiming";
         const stroking = session.phase === "stroking";
         const { assists } = settings.current();
+        const seconds = performance.now() / 1000;
+        const drawing = aiming || stroking ? input.draw(session, seconds) : 0;
         balls.show(store.showing(), session.phase === "rolling" ? delta : 0, aiming ? { heading: session.heading, tip: session.tip } : undefined);
         cue.show(aiming || stroking
             ? {
                 cueBall: cueSpot(store),
                 heading: session.heading,
-                draw: input.draw(session, performance.now() / 1000),
+                draw: drawing,
                 tip: session.tip,
                 marking: session.marking !== undefined,
                 preview: stroking || assists.aimGuide === "off"
@@ -795,6 +806,7 @@ const open = async () => {
                 lean: store.reach().lean
             }
             : undefined);
+        board.aim(aiming ? input.power() : undefined);
         called.show({
             due: aiming && store.callDue(),
             hovered: input.hoveredPocket(),

@@ -101,7 +101,27 @@ export const config = {
         basePower: 0.2,
         travelPower: 0.6,
         minPower: 0.25,
-        maxPower: 0.85
+        maxPower: 0.85,
+        levels: {
+            easy: {
+                aimError: 0.05,
+                minCut: 0.45,
+                powerError: 0.2,
+                pick: 4
+            },
+            normal: {
+                aimError: 0.015,
+                minCut: 0.25,
+                powerError: 0.06,
+                pick: 1
+            },
+            hard: {
+                aimError: 0.006,
+                minCut: 0.15,
+                powerError: 0.02,
+                pick: 1
+            }
+        }
     },
     shot: {
         minSpeed: 0.4,
