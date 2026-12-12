@@ -13,6 +13,9 @@ Este directorio contiene una versión autoalojada del proyecto **Eight Ball** de
 - Fuentes Barlow Condensed y sonidos descargados para uso local.
 - Se añadió un puente `postMessage` para exponer `game-over` y `game-ready` al contenedor React.
 - Se aceptan nombres de jugador por query string (`p1`, `p2`).
+- `Shift` + flechas afina el giro del taco y el punto de impacto (`aim.fineKeyTurn`, `shot.fineTipStep`).
+- Las flechas giran el taco de forma continua mientras se mantienen (`aim.keyRate`, `aim.fineKeyRate` con `Shift`, rampa `aim.keyRamp`), sin depender de la repetición del sistema.
+- Los atajos de teclado escuchan en `window` (no solo en el canvas), así la mesa responde a teclado sin clic previo tras entrar con Tab. `Espacio` o `Enter` mantienen para cargar fuerza y sueltan para golpear.
 - Se añadió una traducción al español (`locales/es.eightbull.js`).
 - Se eliminaron helpers y hojas de estilo externas de CodePen.
 
