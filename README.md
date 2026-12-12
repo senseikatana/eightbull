@@ -148,7 +148,7 @@ apuntado y la fuerza son continuos.
 | Levantar la blanca (salto) | `↑` / `↓` | — |
 | Levantar la blanca fino | `Shift` + `↑` / `↓` | — |
 | Declarar tronera del 8 | `P` (cicla las seis troneras) | Clic en la tronera |
-| Colocar la bola en mano | — | Arrastrar la blanca |
+| Colocar la bola en mano | `Ctrl` + flechas (`Shift` para fino) | Arrastrar la blanca |
 | Cancelar el efecto o el tiro | `Esc` | — |
 | Vista aérea / tras el taco | `V` o el botón de vista | Botón de la barra superior |
 | Nueva partida | Botón «Nueva partida» | Botón |
@@ -161,6 +161,9 @@ teclado, `P` recorre las troneras hasta dejar marcada la que quieres.
 La barra central se enciende mientras cargas el tiro (manteniendo `Espacio`/`Enter` o arrastrando el
 taco) y muestra el porcentaje de fuerza en vivo. Después del golpe se queda unos segundos con la
 fuerza real.
+
+Cuando hay bola en mano, `Ctrl` + flechas mueve la blanca y `Shift` reduce el paso. El ratón sigue
+funcionando para arrastrarla.
 
 `↑` levanta el taco hasta 20° y `↓` lo baja. Al golpear con el taco levantado, la blanca salta por
 encima de las bolas que tiene delante y aterriza unos 21–42 cm más allá, según la elevación. Sirve

@@ -64,6 +64,7 @@ export const ca = {
         soundOff: "So desactivat",
         settings: "Ajustos",
         blocked: "Una bola bloqueja el tac. Apunta des d'un altre costat.",
+        inHand: "Ctrl + fletxes mouen la blanca. Shift per a passos fins. També la pots arrossegar amb el ratolí.",
         thinking: (name) => `${name} pensa`
     },
     settings: {

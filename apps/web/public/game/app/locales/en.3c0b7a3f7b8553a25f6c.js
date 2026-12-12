@@ -63,6 +63,7 @@ export const en = {
         soundOff: "Sound off",
         settings: "Settings",
         blocked: "A ball is in the cue's way. Aim from another side.",
+        inHand: "Ctrl + arrows move the cue ball. Shift for fine steps. You can also drag it with the mouse.",
         thinking: (name) => `${name} is thinking`
     },
     settings: {

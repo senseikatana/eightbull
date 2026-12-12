@@ -540,6 +540,7 @@ const wireInput = (stage, store, table, board, settings) => {
     }, { passive: true });
     const turns = { ArrowLeft: 1, ArrowRight: -1 };
     const keyAim = { dir: 0, since: 0, shift: false };
+    const keyMove = { x: 0, y: 0, fine: false, since: 0 };
     const strokes = [" ", "Enter"];
     const nudges = {
         ArrowLeft: [1, 0],
@@ -548,7 +549,7 @@ const wireInput = (stage, store, table, board, settings) => {
         ArrowDown: [0, -1]
     };
     window.addEventListener("keydown", (event) => {
-        const { marking, tip, heading } = store.session();
+        const { marking, tip, heading, game } = store.session();
         if (event.key === "Escape") {
             key.since = 0;
             rest();
@@ -574,6 +575,17 @@ const wireInput = (stage, store, table, board, settings) => {
                 const next = table.pockets[(index + 1) % table.pockets.length];
                 store.callPocket(next);
                 event.preventDefault();
+            }
+        }
+        if (event.ctrlKey && marking === undefined && game.inHand !== "none") {
+            const dir = nudges[event.key];
+            if (dir) {
+                keyMove.x = dir[0];
+                keyMove.y = dir[1];
+                keyMove.fine = event.shiftKey;
+                keyMove.since = 0;
+                event.preventDefault();
+                return;
             }
         }
         if (marking !== undefined) {
@@ -622,6 +634,11 @@ const wireInput = (stage, store, table, board, settings) => {
         : Math.min(shot.pullBack, ((performance.now() - key.since) / 1000) * shot.keyDraw);
     window.addEventListener("keyup", (event) => {
         keyAim.shift = event.shiftKey;
+        if (nudges[event.key]) {
+            keyMove.x = 0;
+            keyMove.y = 0;
+            keyMove.since = 0;
+        }
         if (turns[event.key] === keyAim.dir)
             keyAim.dir = 0;
         if (!strokes.includes(event.key))
@@ -645,8 +662,30 @@ const wireInput = (stage, store, table, board, settings) => {
         const rate = (keyAim.shift ? aim.fineKeyRate : aim.keyRate) * Math.min(1, keyAim.since / aim.keyRamp);
         store.aimAt(heading + keyAim.dir * rate * seconds);
     };
+    const turnMove = (seconds) => {
+        const session = store.session();
+        if (keyMove.x === 0 && keyMove.y === 0) {
+            keyMove.since = 0;
+            return;
+        }
+        if (session.phase !== "aiming" || session.game.inHand === "none" || session.marking !== undefined) {
+            keyMove.since = 0;
+            return;
+        }
+        keyMove.since += seconds;
+        const { keyRate, keyRamp, keyFine } = config.placement;
+        const rate = keyRate * (keyMove.fine ? keyFine : 1) * Math.min(1, keyMove.since / keyRamp);
+        const [x, y] = session.balls[CUE].kinematics.position;
+        store.placeCue({
+            x: x + keyMove.x * rate * seconds,
+            y: y + keyMove.y * rate * seconds
+        });
+    };
     window.addEventListener("blur", () => {
         keyAim.dir = 0;
+        keyMove.x = 0;
+        keyMove.y = 0;
+        keyMove.since = 0;
     });
     canvas.addEventListener("pointerleave", () => {
         pointing.pocket = undefined;
@@ -654,6 +693,7 @@ const wireInput = (stage, store, table, board, settings) => {
     return {
         shooting,
         turn: turnAimFrame,
+        move: turnMove,
         hoveredPocket: () => pointing.pocket,
         placing: () => ({
             dragging: drag.kind === "place",
@@ -784,6 +824,7 @@ const open = async () => {
                 config.lamp.height + config.lamp.hideAbove);
         store.tick(delta);
         input.turn(delta);
+        input.move(delta);
         opponent(delta);
         const session = store.session();
         const aiming = session.phase === "aiming";

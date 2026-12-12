@@ -25,6 +25,7 @@ Este directorio contiene una versión autoalojada del proyecto **Eight Ball** de
 - Regla por defecto: rompe el ganador de la partida anterior (`rules.breaker: "winner"`).
 - `P` declara la tronera del 8 ciclando las seis; `C` devuelve el efecto al centro; `V` cambia la vista; `Espacio`/`Enter` golpean también con la marca de efecto activa.
 - `↑`/`↓` levantan el taco hasta `shot.maxLift` y la blanca salta por encima de las bolas delanteras (`shot.hopLift`, `shot.hopRange`, `shot.hopHeight`). El simulador omite los contactos de la blanca mientras está en el aire y añade un evento `land`.
+- Con bola en mano, `Ctrl` + flechas mueven la blanca por el paño (`config.placement.keyRate`, `keyFine`, `keyRamp`); el ratón sigue funcionando.
 - Se eliminaron helpers y hojas de estilo externas de CodePen.
 
 El motor de física es un port TypeScript del proyecto pooltool. eightbull no reclama autoría

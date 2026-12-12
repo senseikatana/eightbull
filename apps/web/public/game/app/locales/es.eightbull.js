@@ -64,6 +64,7 @@ export const es = {
         soundOff: "Sonido desactivado",
         settings: "Ajustes",
         blocked: "Una bola bloquea el taco. Apunta desde otro lado.",
+        inHand: "Ctrl + flechas mueve la blanca. Shift para pasos finos. También puedes arrastrarla con el ratón.",
         thinking: (name) => `${name} piensa`
     },
     settings: {

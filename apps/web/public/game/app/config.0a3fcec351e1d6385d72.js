@@ -186,6 +186,9 @@ export const config = {
         rings: 6,
         around: 24,
         passes: 6,
+        keyRate: 0.35,
+        keyRamp: 0.2,
+        keyFine: 0.3,
         ring: {
             radius: 1.55,
             width: 0.0032,

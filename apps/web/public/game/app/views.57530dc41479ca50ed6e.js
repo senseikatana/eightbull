@@ -234,9 +234,15 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
             phase === "aiming" &&
             game.winner === undefined &&
             game.shooter === config.opponent.seat;
+        const placing = phase === "aiming" &&
+            game.inHand !== "none" &&
+            !marking &&
+            !rival;
         hint.dataset.tone = rival ? "thinking" : blocked ? "blocked" : "plain";
         hint.textContent = rival
             ? strings.controls.thinking(seatName(game.shooter, strings, current))
+            : placing
+            ? strings.controls.inHand
             : blocked
             ? strings.controls.blocked
             : marking
@@ -250,7 +256,7 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
                         : coarse
                             ? strings.controls.hintTouch
                             : strings.controls.hint;
-        hint.hidden = rival
+        hint.hidden = rival || placing
             ? false
             : phase !== "aiming" ||
                 (!blocked && !marking && seen.holding === "none" && !game.breaking);
