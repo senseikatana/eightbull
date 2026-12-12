@@ -202,6 +202,22 @@ Si quieres que la web pública use una API pública, abre un segundo túnel para
 en `apps/web/.env.local` como `VITE_API_URL`. Las URLs `trycloudflare.com` son temporales; para
 producción usa un named tunnel con tu dominio y autenticación.
 
+### Despliegue en Cloudflare
+
+La web se publica como Worker con assets estáticos (`apps/web/wrangler.jsonc`) en
+`https://eightbull.senseikatana.com`. Requiere Wrangler autenticado:
+
+```bash
+cd apps/web
+VITE_API_URL=https://api.eightbull.senseikatana.com bun run build
+wrangler deploy
+```
+
+La configuración sirve `dist/` y reescribe las rutas desconocidas a `index.html`. El binario Go no
+corre en Workers: ahora mismo solo está desplegada la web y la API queda pendiente. Mientras
+`api.eightbull.senseikatana.com` no exista, la sección de torneos muestra el aviso de conexión y la
+mesa 3D funciona igual.
+
 ## Verificación
 
 ```bash
