@@ -25,7 +25,7 @@ export const STANDARD_RULES = {
     breakRails: true,
     railAfterContact: true,
     groups: "open",
-    breaker: "alternate"
+    breaker: "winner"
 };
 const BREAK_RAILS = 4;
 export const newGame = (breaker = 0) => ({

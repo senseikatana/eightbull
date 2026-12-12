@@ -91,6 +91,17 @@ export const config = {
         tip: 0.0065,
         butt: 0.014
     },
+    opponent: {
+        enabled: true,
+        seat: 1,
+        think: 1.2,
+        minCut: 0.25,
+        aimError: 0.015,
+        basePower: 0.2,
+        travelPower: 0.6,
+        minPower: 0.25,
+        maxPower: 0.85
+    },
     shot: {
         minSpeed: 0.4,
         maxSpeed: 4.6,

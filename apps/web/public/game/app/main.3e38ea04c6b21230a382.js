@@ -8,7 +8,7 @@
 import "@pixi/3d";
 import { config } from "/game/app/config.0a3fcec351e1d6385d72.js";
 import { openSound } from "/game/app/audio.2f17603fcbff7340e1ce.js";
-import { CUE } from "/game/app/game/rules.5e1f3ff7e657496e584c.js";
+import { CUE, needsCall } from "/game/app/game/rules.5e1f3ff7e657496e584c.js";
 import { clamp, seeded } from "/game/app/lib/utils.6b5f87b3c82311eafcf4.js";
 import { es } from "/game/app/locales/es.eightbull.js";
 import { ca } from "/game/app/locales/ca.eightbull.js";
@@ -28,6 +28,7 @@ import { buildTableScene } from "/game/app/scene/table.c3d7883905851fa373e0.js";
 import { keepSaved, readSave } from "/game/app/save.aa4dbb61d809c768354f.js";
 import { openSettings } from "/game/app/settings.65e9856fe1adbbdeb72b.js";
 import { openStore } from "/game/app/state.87c146a7a3a7076f321d.js";
+import { openOpponent } from "/game/app/opponent.061f479a20302d856128.js";
 import { openHall, openScoreboard } from "/game/app/views.57530dc41479ca50ed6e.js";
 /* ------------------------------------------------------------
    Errors
@@ -560,10 +561,27 @@ const wireInput = (stage, store, table, board, settings) => {
             store.face(marking === undefined ? heading : undefined);
             return;
         }
+        if (strokes.includes(event.key)) {
+            event.preventDefault();
+            if (!event.repeat && store.ready())
+                key.since = performance.now();
+            return;
+        }
+        if (event.key.toLowerCase() === "p") {
+            const { calledPocket, game } = store.session();
+            if (needsCall(game, settings.current().rules)) {
+                const index = table.pockets.findIndex(({ id }) => id === calledPocket);
+                const next = table.pockets[(index + 1) % table.pockets.length];
+                store.callPocket(next);
+                event.preventDefault();
+            }
+        }
         if (marking !== undefined) {
             const nudge = nudges[event.key];
-            if (event.key === "Enter")
-                store.face(undefined);
+            if (event.key.toLowerCase() === "c") {
+                store.aimAt(marking);
+                store.setTip({ side: 0, height: 0 });
+            }
             if (nudge) {
                 const step = event.shiftKey ? shot.fineTipStep : shot.tipStep;
                 store.aimAt(marking);
@@ -572,14 +590,13 @@ const wireInput = (stage, store, table, board, settings) => {
                     height: tip.height + nudge[1] * step
                 });
             }
-            if (nudge || strokes.includes(event.key))
+            if (nudge || event.key.toLowerCase() === "c")
                 event.preventDefault();
             return;
         }
-        if (strokes.includes(event.key)) {
+        if (event.key.toLowerCase() === "v") {
+            store.switchView();
             event.preventDefault();
-            if (!event.repeat && store.ready())
-                key.since = performance.now();
             return;
         }
         const turn = turns[event.key];
@@ -742,6 +759,7 @@ const open = async () => {
     store.onImpact(sound.play);
     ["pointerdown", "keydown"].forEach((kind) => window.addEventListener(kind, sound.wake, { once: true }));
     const input = wireInput(stage, store, table, board, settings);
+    const opponent = openOpponent(store, table);
     const warming = { frames: config.lamp.warmFrames };
     stage.onFrame((delta) => {
         effects.develop(performance.now() / 1000);
@@ -751,6 +769,7 @@ const open = async () => {
                 config.lamp.height + config.lamp.hideAbove);
         store.tick(delta);
         input.turn(delta);
+        opponent(delta);
         const session = store.session();
         const aiming = session.phase === "aiming";
         const stroking = session.phase === "stroking";

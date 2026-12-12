@@ -17,6 +17,9 @@ Este directorio contiene una versión autoalojada del proyecto **Eight Ball** de
 - Las flechas giran el taco de forma continua mientras se mantienen (`aim.keyRate`, `aim.fineKeyRate` con `Shift`, rampa `aim.keyRamp`), sin depender de la repetición del sistema.
 - Los atajos de teclado escuchan en `window` (no solo en el canvas), así la mesa responde a teclado sin clic previo tras entrar con Tab. `Espacio` o `Enter` mantienen para cargar fuerza y sueltan para golpear.
 - Se añadió una traducción al español (`locales/es.eightbull.js`).
+- Oponente automático en el asiento 2 (`opponent.*.js`): elige bola y tronera con geometría de bola fantasma, coloca la blanca cuando hay bola en mano y golpea con efecto centrado. Los controles humanos quedan bloqueados en su turno. Se desactiva con `config.opponent.enabled`.
+- Regla por defecto: rompe el ganador de la partida anterior (`rules.breaker: "winner"`).
+- `P` declara la tronera del 8 ciclando las seis; `C` devuelve el efecto al centro; `V` cambia la vista; `Espacio`/`Enter` golpean también con la marca de efecto activa.
 - Se eliminaron helpers y hojas de estilo externas de CodePen.
 
 El motor de física es un port TypeScript del proyecto pooltool. eightbull no reclama autoría

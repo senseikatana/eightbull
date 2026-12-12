@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
 };
 export const NAME_LIMIT = 16;
 const STORAGE_KEY = "eight-ball.settings";
-const VERSION = 1;
+const VERSION = 2;
 /* ------------------------------------------------------------
    Reading
 ------------------------------------------------------------ */

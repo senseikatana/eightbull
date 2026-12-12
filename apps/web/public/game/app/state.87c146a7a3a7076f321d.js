@@ -152,6 +152,10 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         key: [],
         preview: undefined
     };
+    const automating = { on: false };
+    const locked = () => !automating.on &&
+        config.opponent.enabled &&
+        held.session.game.shooter === config.opponent.seat;
     const update = (change) => {
         held.session = { ...held.session, ...change };
         listeners.forEach((listen) => listen());
@@ -285,15 +289,15 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             hearers.push(listener);
         },
         aimAt: (heading) => {
-            if (held.session.phase === "aiming")
+            if (held.session.phase === "aiming" && !locked())
                 update({ heading });
         },
         setPower: (power) => {
-            if (held.session.phase === "aiming")
+            if (held.session.phase === "aiming" && !locked())
                 update({ power: clamp(power, 0, 1) });
         },
         setTip: ({ side, height }) => {
-            if (held.session.phase !== "aiming")
+            if (held.session.phase !== "aiming" || locked())
                 return;
             const reach = Math.hypot(side, height);
             const fit = reach > config.shot.tipLimit ? config.shot.tipLimit / reach : 1;
@@ -301,7 +305,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         },
         placeCue: (spot) => {
             const { session } = held;
-            if (session.phase !== "aiming" || session.game.inHand === "none") {
+            if (session.phase !== "aiming" || session.game.inHand === "none" || locked()) {
                 return { at: spot, placed: false };
             }
             const placing = nearestLegal(spot, session.game, session.balls, table);
@@ -312,7 +316,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         },
         callPocket: (spot) => {
             const { session } = held;
-            if (session.phase !== "aiming")
+            if (session.phase !== "aiming" || locked())
                 return;
             if (!needsCall(session.game, rules()))
                 return;
@@ -324,13 +328,13 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             ? { view: held.session.view === "overhead" ? "behind" : "overhead" }
             : { marking: undefined }),
         face: (facing) => {
-            if (held.session.phase === "aiming" || facing === undefined) {
+            if ((held.session.phase === "aiming" && !locked()) || facing === undefined) {
                 update({ marking: facing });
             }
         },
         shoot: () => {
             const { session } = held;
-            if (session.phase !== "aiming")
+            if (session.phase !== "aiming" || locked())
                 return;
             if (needsCall(session.game, rules()) && !session.calledPocket)
                 return;
@@ -363,7 +367,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         },
         strike: (speed) => {
             const { session } = held;
-            if (session.phase !== "aiming")
+            if (session.phase !== "aiming" || locked())
                 return;
             if (needsCall(session.game, rules()) && !session.calledPocket)
                 return;
@@ -414,6 +418,15 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
                 finish();
             else
                 held.session = { ...session, clock };
+        },
+        automate: (act) => {
+            automating.on = true;
+            try {
+                act();
+            }
+            finally {
+                automating.on = false;
+            }
         },
         rerack: () => {
             runner.cancel();

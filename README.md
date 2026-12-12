@@ -120,12 +120,39 @@ de Cliff Pyles, con física TypeScript portada de pooltool, adaptado para eightb
 
 - Se abre desde **Jugar** o **Mesa de práctica**.
 - Acepta nombres por query string (`?p1=...&p2=...`).
+- El segundo jugador lo controla un oponente automático; tú solo juegas el asiento 1.
 - Emite `eightbull:game-ready` y `eightbull:game-over` por `postMessage` al contenedor React.
 - PixiJS se carga desde `esm.sh`; para producción conviene vendorizarlo.
 - Atribución y licencia en `apps/web/public/game/NOTICE.md`.
 
 El resultado de la mesa es de práctica. Para un torneo, el organizador registra el ganador en el
 endpoint admin y el backend genera las propuestas de premio.
+
+#### Controles
+
+Pulsa `Tab` hasta entrar en la mesa: a partir de ahí todo funciona con teclado. Con ratón, el
+apuntado y la fuerza son continuos.
+
+| Acción | Teclado | Ratón |
+| --- | --- | --- |
+| Girar el taco | `←` / `→` | Mover el cursor por el tapete desde la bola |
+| Girar el taco fino | `Shift` + `←` / `→` | — |
+| Cargar fuerza y golpear | Mantener `Espacio` o `Enter`, soltar para tirar | Arrastrar el taco hacia atrás y empujar |
+| Golpear con el efecto ya elegido | `Espacio` o `Enter` (con la marca activa) | — |
+| Abrir/cerrar el punto de efecto | `T` | Clic en la bola blanca |
+| Mover el punto de efecto | `←` / `→` / `↑` / `↓` | Arrastrar sobre la bola |
+| Mover el punto de efecto fino | `Shift` + flechas | — |
+| Volver el efecto al centro | `C` | — |
+| Declarar tronera del 8 | `P` (cicla las seis troneras) | Clic en la tronera |
+| Colocar la bola en mano | — | Arrastrar la blanca |
+| Cancelar el efecto o el tiro | `Esc` | — |
+| Vista aérea / tras el taco | `V` o el botón de vista | Botón de la barra superior |
+| Nueva partida | Botón «Nueva partida» | Botón |
+| Sonido | Botón de sonido | Botón |
+| Ajustes de reglas | Botón de ajustes | Botón |
+
+Con `callEight` activo (por defecto) no se puede golpear hasta declarar tronera para el 8: con
+teclado, `P` recorre las troneras hasta dejar marcada la que quieres.
 
 ### Admin de torneos
 
