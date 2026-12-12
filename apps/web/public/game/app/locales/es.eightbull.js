@@ -63,7 +63,8 @@ export const es = {
         soundOn: "Sonido activado",
         soundOff: "Sonido desactivado",
         settings: "Ajustes",
-        blocked: "Una bola bloquea el taco. Apunta desde otro lado."
+        blocked: "Una bola bloquea el taco. Apunta desde otro lado.",
+        thinking: (name) => `${name} piensa`
     },
     settings: {
         title: "Ajustes",

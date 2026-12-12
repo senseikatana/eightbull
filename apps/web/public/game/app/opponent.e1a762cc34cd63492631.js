@@ -121,16 +121,21 @@ const play = (store, table) => {
 };
 export const openOpponent = (store, table) => {
     let waited = 0;
+    let target = 0;
     return (seconds) => {
         const { phase, game } = store.session();
         if (!config.opponent.enabled || phase !== "aiming" || game.winner !== undefined || game.shooter !== config.opponent.seat) {
             waited = 0;
+            target = 0;
             return;
         }
+        if (waited === 0)
+            target = config.opponent.think + Math.random() * config.opponent.thinkJitter;
         waited += seconds;
-        if (waited < config.opponent.think)
+        if (waited < target)
             return;
         waited = 0;
+        target = 0;
         store.automate(() => play(store, table));
     };
 };

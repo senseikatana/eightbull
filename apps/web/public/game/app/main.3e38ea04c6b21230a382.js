@@ -28,7 +28,7 @@ import { buildTableScene } from "/game/app/scene/table.c3d7883905851fa373e0.js";
 import { keepSaved, readSave } from "/game/app/save.aa4dbb61d809c768354f.js";
 import { openSettings } from "/game/app/settings.65e9856fe1adbbdeb72b.js";
 import { openStore } from "/game/app/state.87c146a7a3a7076f321d.js";
-import { openOpponent } from "/game/app/opponent.061f479a20302d856128.js";
+import { openOpponent } from "/game/app/opponent.e1a762cc34cd63492631.js";
 import { openHall, openScoreboard } from "/game/app/views.57530dc41479ca50ed6e.js";
 /* ------------------------------------------------------------
    Errors

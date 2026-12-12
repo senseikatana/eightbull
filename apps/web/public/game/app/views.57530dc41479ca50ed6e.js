@@ -202,8 +202,14 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
         if (shotTaken)
             showPower(session.power);
         const blocked = phase === "aiming" && !marking && store.reach().blocked;
-        hint.dataset.tone = blocked ? "blocked" : "plain";
-        hint.textContent = blocked
+        const rival = config.opponent.enabled &&
+            phase === "aiming" &&
+            game.winner === undefined &&
+            game.shooter === config.opponent.seat;
+        hint.dataset.tone = rival ? "thinking" : blocked ? "blocked" : "plain";
+        hint.textContent = rival
+            ? strings.controls.thinking(seatName(game.shooter, strings, current))
+            : blocked
             ? strings.controls.blocked
             : marking
                 ? coarse
@@ -216,8 +222,9 @@ export const openScoreboard = (store, strings, onMute, settings, pocketName) => 
                         : coarse
                             ? strings.controls.hintTouch
                             : strings.controls.hint;
-        hint.hidden =
-            phase !== "aiming" ||
+        hint.hidden = rival
+            ? false
+            : phase !== "aiming" ||
                 (!blocked && !marking && seen.holding === "none" && !game.breaking);
     };
     store.subscribe(render);

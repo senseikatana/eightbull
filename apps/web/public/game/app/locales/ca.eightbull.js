@@ -63,7 +63,8 @@ export const ca = {
         soundOn: "So activat",
         soundOff: "So desactivat",
         settings: "Ajustos",
-        blocked: "Una bola bloqueja el tac. Apunta des d'un altre costat."
+        blocked: "Una bola bloqueja el tac. Apunta des d'un altre costat.",
+        thinking: (name) => `${name} pensa`
     },
     settings: {
         title: "Ajustos",

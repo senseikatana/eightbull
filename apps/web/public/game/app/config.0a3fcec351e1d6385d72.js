@@ -94,7 +94,8 @@ export const config = {
     opponent: {
         enabled: true,
         seat: 1,
-        think: 1.2,
+        think: 3.2,
+        thinkJitter: 1.2,
         minCut: 0.25,
         aimError: 0.015,
         basePower: 0.2,

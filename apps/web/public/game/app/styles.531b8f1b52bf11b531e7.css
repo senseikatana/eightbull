@@ -332,6 +332,34 @@ body {
   color: var(--foul);
 }
 
+.stand__hint[data-tone="thinking"] {
+  color: var(--brass);
+}
+
+.stand__hint[data-tone="thinking"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.55em;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.05em;
+  animation: stand-think 1.1s ease-in-out infinite;
+}
+
+@keyframes stand-think {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .stand__hint {
   margin: -0.2rem 0 0;
   color: var(--chalk-dim);

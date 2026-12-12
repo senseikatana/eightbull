@@ -62,7 +62,8 @@ export const en = {
         soundOn: "Sound on",
         soundOff: "Sound off",
         settings: "Settings",
-        blocked: "A ball is in the cue's way. Aim from another side."
+        blocked: "A ball is in the cue's way. Aim from another side.",
+        thinking: (name) => `${name} is thinking`
     },
     settings: {
         title: "Settings",
