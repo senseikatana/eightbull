@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [0.2.2] - 2026-12-12
+
+Maintenance release with 1 change.
+
+- 📝 docs(app): add keyAim, rate and step `09c13f1`
+  - `apps/web/public/game/NOTICE.md`
+  - `apps/web/public/game/app/config.0a3fcec351e1d6385d72.js`
+  - `apps/web/public/game/app/main.3e38ea04c6b21230a382.js`
+- 📝 docs(store): add allowedMethods, canonical and from `1bf5ea7`
+- 🐛 fix(web): traduce el mensaje de error genérico de los diálogos de pago `eca4738`
+- 📝 docs(product): multiidioma en el alcance del MVP `295a412`
+- 🚀 feat(web): multiidioma español, inglés y catalán `f0d9858`
+- 📝 docs(stripe): ADR de pago con tarjeta y cobertura del webhook `c0fdea6`
+
 ## [0.2.1] - 2026-12-12
 
 Maintenance release with 1 change.
