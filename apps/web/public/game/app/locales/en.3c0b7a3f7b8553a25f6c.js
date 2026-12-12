@@ -6,7 +6,7 @@
  */
 export const en = {
     title: "Eight Ball",
-    canvasLabel: "A pool table under a hanging lamp. Drag on the cloth to aim, drag the cue back and push through to shoot, or click the cue and scroll back then forward. On a touch screen, tap the cue and swipe. Drag beside the table to look around. Click the cue ball to choose where the tip strikes it. With the keyboard, the left and right arrows aim, holding then releasing Space strokes, and T opens the cue ball, where the arrows move the chalk mark.",
+    canvasLabel: "A pool table under a hanging lamp. Drag on the cloth to aim, drag the cue back and push through to shoot, or click the cue and scroll back then forward. On a touch screen, tap the cue and swipe. Drag beside the table to look around. Click the cue ball to choose where the tip strikes it. With the keyboard, the left and right arrows aim, holding then releasing Space strokes, and T opens the cue ball, where the arrows move the chalk mark. Up and down lift the cue to jump over balls.",
     status: { lighting: "Hanging the lamp", racking: "Racking the balls" },
     failure: {
         prefix: "The table could not be set up.",

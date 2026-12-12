@@ -113,6 +113,7 @@ const refreshed = (shot, ahead, balls, touched, now) => {
     });
 };
 const touchedBy = (event) => event.kind === "ball" ? [event.ball, event.other] : [event.ball];
+const flying = (shot, now) => shot.hop !== undefined && now < shot.hop.until;
 const nextEvent = (shot, ahead, balls, now) => {
     const struck = now === 0 &&
         shot.strike.speed > 0 &&
@@ -120,18 +121,29 @@ const nextEvent = (shot, ahead, balls, now) => {
         !hasEnergy(balls)
         ? [{ kind: "strike", time: 0, ball: shot.cueBall }]
         : [];
+    const airborne = flying(shot, now);
     const perBall = shot.order.map((id) => ahead.perBall.get(id));
     const pick = (key) => perBall.flatMap((events) => {
         const event = events?.[key];
         return event ? [event] : [];
     });
+    const pockets = airborne
+        ? pick("pocket").filter(({ ball }) => ball !== shot.cueBall)
+        : pick("pocket");
+    const contacts = airborne
+        ? ahead.contacts.filter(({ ball, other }) => ball !== shot.cueBall && other !== shot.cueBall)
+        : ahead.contacts;
+    const landing = airborne
+        ? [{ kind: "land", ball: shot.cueBall, time: shot.hop.until }]
+        : [];
     const candidates = [
         struck,
         pick("change"),
         pick("cushion"),
         pick("jaw"),
-        pick("pocket"),
-        ahead.contacts
+        pockets,
+        contacts,
+        landing
     ].flatMap((group) => {
         const first = earliest(group);
         return first ? [first] : [];
@@ -184,6 +196,9 @@ const resolved = (shot, balls, event) => {
     }
     if (event.kind === "transition") {
         return { ...balls, [event.ball]: settledInto(state, event.to) };
+    }
+    if (event.kind === "land") {
+        return balls;
     }
     if (event.kind === "ball") {
         const [first, second] = collideBalls([state, balls[event.other]], ball);

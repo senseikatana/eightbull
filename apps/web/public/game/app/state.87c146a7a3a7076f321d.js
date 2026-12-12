@@ -13,7 +13,7 @@ import { clamp, range } from "/game/app/lib/utils.6b5f87b3c82311eafcf4.js";
 import { poolBall } from "/game/app/physics/ball.0aecdd4b4f2971187028.js";
 import { evolve } from "/game/app/physics/motion.211432d845583813b022.js";
 import { simulate } from "/game/app/physics/simulate.01393a75a3a2cea74af5.js";
-import { dropInto } from "/game/app/physics/strike.2dd86ec458b85e88409e.js";
+import { dropInto, strikeBall } from "/game/app/physics/strike.2dd86ec458b85e88409e.js";
 const HEAD_ON = Math.PI / 2;
 const CENTRE = { side: 0, height: 0 };
 /* ------------------------------------------------------------
@@ -128,6 +128,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         heading: HEAD_ON,
         power: config.shot.breakPower,
         tip: CENTRE,
+        lift: 0,
         view: "overhead",
         marking: undefined,
         calledPocket: undefined,
@@ -160,28 +161,45 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         held.session = { ...held.session, ...change };
         listeners.forEach((listen) => listen());
     };
-    const reachOf = (session) => cueReach(table, poolBall.radius, spotOf(session.balls[CUE]), session.heading, BALL_ORDER.filter((id) => id !== CUE && session.balls[id].motion !== "pocketed").map((id) => spotOf(session.balls[id])));
+    const reachOf = (session) => cueReach(table, poolBall.radius, spotOf(session.balls[CUE]), session.heading, BALL_ORDER.filter((id) => id !== CUE && session.balls[id].motion !== "pocketed").map((id) => spotOf(session.balls[id])), session.lift);
     const reached = { key: [], reach: { lean: 0, blocked: false } };
     const reachNow = (session) => {
-        const key = [session.balls, session.heading];
+        const key = [session.balls, session.heading, session.lift];
         if (!key.every((part, index) => part === reached.key[index])) {
             reached.key = key;
             reached.reach = reachOf(session);
         }
         return reached.reach;
     };
+    const strikeNow = (session) => ({
+        speed: speedFor(session.power),
+        heading: (session.heading * 180) / Math.PI,
+        elevation: (Math.max(reachNow(session).lean, session.lift) * 180) / Math.PI,
+        side: session.tip.side,
+        height: session.tip.height
+    });
+    const hopOf = (session) => {
+        const { hopLift, maxLift, hopRange, hopHeight } = config.shot;
+        if (session.lift < hopLift)
+            return undefined;
+        const launch = strikeBall(session.balls[CUE], strikeNow(session), config.cue, poolBall);
+        const speed = Math.hypot(launch.kinematics.velocity[0], launch.kinematics.velocity[1]);
+        if (speed < 1e-6)
+            return undefined;
+        const share = Math.min(1, (session.lift - hopLift) / (maxLift - hopLift));
+        return {
+            ball: CUE,
+            until: (hopRange * (0.5 + 0.5 * share)) / speed,
+            height: hopHeight * (0.5 + 0.5 * share)
+        };
+    };
     const shotOf = (session) => ({
         table,
         ball: poolBall,
         cue: config.cue,
         cueBall: CUE,
-        strike: {
-            speed: speedFor(session.power),
-            heading: (session.heading * 180) / Math.PI,
-            elevation: (reachNow(session).lean * 180) / Math.PI,
-            side: session.tip.side,
-            height: session.tip.height
-        },
+        strike: strikeNow(session),
+        hop: hopOf(session),
         order: BALL_ORDER,
         balls: session.balls
     });
@@ -201,13 +219,8 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         ball: poolBall,
         cue: config.cue,
         cueBall: CUE,
-        strike: {
-            speed: speedFor(session.power),
-            heading: (session.heading * 180) / Math.PI,
-            elevation: (reachNow(session).lean * 180) / Math.PI,
-            side: session.tip.side,
-            height: session.tip.height
-        },
+        strike: strikeNow(session),
+        hop: hopOf(session),
         order: BALL_ORDER,
         balls: session.balls
     }, maxEvents);
@@ -215,6 +228,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
         const frames = shotFor(session, config.aim.previewEvents);
         const contact = frames.find(({ event }) => event.kind !== "strike" &&
             event.kind !== "transition" &&
+            event.kind !== "land" &&
             involves(event, CUE));
         const at = contact ?? frames[frames.length - 1];
         if (!at)
@@ -267,6 +281,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             clock: 0,
             power: config.shot.playPower,
             tip: CENTRE,
+            lift: 0,
             calledPocket: undefined,
             call: { kind: "verdict", verdict, shooter }
         });
@@ -302,6 +317,11 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             const reach = Math.hypot(side, height);
             const fit = reach > config.shot.tipLimit ? config.shot.tipLimit / reach : 1;
             update({ tip: { side: side * fit, height: height * fit } });
+        },
+        setLift: (lift) => {
+            if (held.session.phase !== "aiming" || locked())
+                return;
+            update({ lift: clamp(lift, 0, config.shot.maxLift) });
         },
         placeCue: (spot) => {
             const { session } = held;
@@ -347,6 +367,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
                 complete: false,
                 begun: false,
                 clock: 0,
+                hop: hopOf(session),
                 game: { ...session.game, inHand: "none" }
             });
             startShot(held.session);
@@ -385,6 +406,7 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
                 complete: false,
                 begun: false,
                 clock: 0,
+                hop: hopOf({ ...session, power }),
                 game: { ...session.game, inHand: "none" }
             });
             startShot(held.session);
@@ -453,7 +475,24 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             const index = session.frames.findLastIndex(({ event }) => event.time <= session.clock);
             const frame = session.frames[Math.max(0, index)];
             const since = Math.max(0, session.clock - frame.event.time);
-            return Object.fromEntries(BALL_ORDER.map((id) => [id, evolve(frame.balls[id], poolBall, since)]));
+            const arc = (id, state) => {
+                const { hop } = session;
+                if (id !== CUE || hop === undefined || session.clock >= hop.until)
+                    return state;
+                const rise = hop.height * Math.sin((Math.PI * session.clock) / hop.until);
+                const [x, y] = state.kinematics.position;
+                return {
+                    ...state,
+                    kinematics: {
+                        ...state.kinematics,
+                        position: [x, y, poolBall.radius + rise]
+                    }
+                };
+            };
+            return Object.fromEntries(BALL_ORDER.map((id) => [
+                id,
+                arc(id, evolve(frame.balls[id], poolBall, since))
+            ]));
         }
     };
 };

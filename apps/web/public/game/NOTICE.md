@@ -21,6 +21,7 @@ Este directorio contiene una versión autoalojada del proyecto **Eight Ball** de
 - El oponente espera antes de tirar (`config.opponent.think` + `thinkJitter`) y la barra central muestra un aviso animado de que está pensando.
 - Regla por defecto: rompe el ganador de la partida anterior (`rules.breaker: "winner"`).
 - `P` declara la tronera del 8 ciclando las seis; `C` devuelve el efecto al centro; `V` cambia la vista; `Espacio`/`Enter` golpean también con la marca de efecto activa.
+- `↑`/`↓` levantan el taco hasta `shot.maxLift` y la blanca salta por encima de las bolas delanteras (`shot.hopLift`, `shot.hopRange`, `shot.hopHeight`). El simulador omite los contactos de la blanca mientras está en el aire y añade un evento `land`.
 - Se eliminaron helpers y hojas de estilo externas de CodePen.
 
 El motor de física es un port TypeScript del proyecto pooltool. eightbull no reclama autoría

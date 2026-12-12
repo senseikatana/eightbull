@@ -143,6 +143,8 @@ apuntado y la fuerza son continuos.
 | Mover el punto de efecto | `←` / `→` / `↑` / `↓` | Arrastrar sobre la bola |
 | Mover el punto de efecto fino | `Shift` + flechas | — |
 | Volver el efecto al centro | `C` | — |
+| Levantar la blanca (salto) | `↑` / `↓` | — |
+| Levantar la blanca fino | `Shift` + `↑` / `↓` | — |
 | Declarar tronera del 8 | `P` (cicla las seis troneras) | Clic en la tronera |
 | Colocar la bola en mano | — | Arrastrar la blanca |
 | Cancelar el efecto o el tiro | `Esc` | — |
@@ -153,6 +155,11 @@ apuntado y la fuerza son continuos.
 
 Con `callEight` activo (por defecto) no se puede golpear hasta declarar tronera para el 8: con
 teclado, `P` recorre las troneras hasta dejar marcada la que quieres.
+
+`↑` levanta el taco hasta 20° y `↓` lo baja. Al golpear con el taco levantado, la blanca salta por
+encima de las bolas que tiene delante y aterriza unos 21–42 cm más allá, según la elevación. Sirve
+cuando hay bolas en la línea o muy poco espacio. El salto no atraviesa bandas: si la blanca llega
+a la banda, rebota.
 
 ### Admin de torneos
 

@@ -7,7 +7,7 @@
  */
 export const es = {
     title: "Eight Ball",
-    canvasLabel: "Una mesa de billar bajo una lámpara colgante. Arrastra sobre el paño para apuntar, tira del taco hacia atrás y empuja para golpear, o pulsa el taco y usa la rueda. En pantalla táctil, toca el taco y desliza. Arrastra junto a la mesa para mirar alrededor. Pulsa la bola blanca para elegir dónde golpea la punta. Con teclado, las flechas izquierda y derecha apuntan, mantener y soltar Espacio golpea, y T abre la bola blanca.",
+    canvasLabel: "Una mesa de billar bajo una lámpara colgante. Arrastra sobre el paño para apuntar, tira del taco hacia atrás y empuja para golpear, o pulsa el taco y usa la rueda. En pantalla táctil, toca el taco y desliza. Arrastra junto a la mesa para mirar alrededor. Pulsa la bola blanca para elegir dónde golpea la punta. Con teclado, las flechas izquierda y derecha apuntan, mantener y soltar Espacio golpea, y T abre la bola blanca; arriba y abajo levantan el taco para saltar por encima de las bolas.",
     status: { lighting: "Colgando la lámpara", racking: "Colocando las bolas" },
     failure: {
         prefix: "No se pudo montar la mesa.",

@@ -594,6 +594,12 @@ const wireInput = (stage, store, table, board, settings) => {
                 event.preventDefault();
             return;
         }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            const step = event.shiftKey ? shot.liftStep / 4 : shot.liftStep;
+            store.setLift(store.session().lift + (event.key === "ArrowUp" ? step : -step));
+            event.preventDefault();
+            return;
+        }
         if (event.key.toLowerCase() === "v") {
             store.switchView();
             event.preventDefault();

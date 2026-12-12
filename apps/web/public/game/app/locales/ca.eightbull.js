@@ -7,7 +7,7 @@
  */
 export const ca = {
     title: "Eight Ball",
-    canvasLabel: "Una taula de billar sota un llum penjant. Arrossega sobre el feltre per apuntar, estira el tac enrere i empeny per colpejar, o prem el tac i fes servir la roda. En pantalla tàctil, toca el tac i llisca. Arrossega al costat de la taula per mirar al voltant. Prem la bola blanca per triar on toca la punta. Amb teclat, les fletxes esquerra i dreta apunten, mantenir i deixar anar Espai colpeja, i T obre la bola blanca.",
+    canvasLabel: "Una taula de billar sota un llum penjant. Arrossega sobre el feltre per apuntar, estira el tac enrere i empeny per colpejar, o prem el tac i fes servir la roda. En pantalla tàctil, toca el tac i llisca. Arrossega al costat de la taula per mirar al voltant. Prem la bola blanca per triar on toca la punta. Amb teclat, les fletxes esquerra i dreta apunten, mantenir i deixar anar Espai colpeja, i T obre la bola blanca; amunt i avall eleven el tac per saltar per sobre de les boles.",
     status: { lighting: "Penjant el llum", racking: "Col·locant les boles" },
     failure: {
         prefix: "No s'ha pogut muntar la taula.",

@@ -35,12 +35,13 @@ const ballLean = (radius, cueBall, [backX, backY], others) => {
         return Math.max(steepest, sine >= 1 ? Math.PI / 2 : Math.asin(sine));
     }, 0);
 };
-export const cueReach = (table, radius, cueBall, heading, others) => {
+export const cueReach = (table, radius, cueBall, heading, others, lift = 0) => {
     const back = [
         -Math.cos(heading),
         -Math.sin(heading)
     ];
     const wanted = Math.max(railLean(table, radius, cueBall, back), ballLean(radius, cueBall, back, others));
     const { reach } = config.cue.lean;
-    return { lean: Math.min(wanted, reach), blocked: wanted > reach };
+    const lean = Math.max(wanted, lift);
+    return { lean: Math.min(lean, reach), blocked: lean > reach };
 };
