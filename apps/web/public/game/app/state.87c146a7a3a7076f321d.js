@@ -264,15 +264,39 @@ export const openStore = (table, random, rules, runner, potted = [], resume) => 
             ]
         };
     };
+    const onTable = (spot) => spot.x >= -poolBall.radius &&
+        spot.x <= table.width + poolBall.radius &&
+        spot.y >= -poolBall.radius &&
+        spot.y <= table.length + poolBall.radius;
+    const escaped = (balls) => BALL_ORDER.filter((id) => balls[id].motion !== "pocketed" &&
+        !onTable(spotOf(balls[id])));
     const finish = () => {
         const { session } = held;
         const shooter = session.game.shooter;
-        const verdict = judge(session.game, session.frames, session.calledPocket, rules());
         const last = session.frames[session.frames.length - 1]?.balls ?? session.balls;
-        const spotted = verdict.respot.reduce((balls, id) => respot(id, balls, table, poolBall), last);
-        const balls = spotted[CUE].motion === "pocketed"
-            ? { ...spotted, [CUE]: resting(freeHeadSpot(spotted, table)) }
-            : spotted;
+        const outside = escaped(last);
+        const frames = outside.includes(CUE)
+            ? [
+                ...session.frames,
+                {
+                    event: {
+                        kind: "pocket",
+                        ball: CUE,
+                        pocket: "off-table",
+                        time: (session.frames[session.frames.length - 1]?.event.time ?? 0) + 0.001
+                    },
+                    balls: last
+                }
+            ]
+            : session.frames;
+        const verdict = judge(session.game, frames, session.calledPocket, rules());
+        const respotted = verdict.respot.reduce((balls, id) => respot(id, balls, table, poolBall), last);
+        const settled = outside
+            .filter((id) => id !== CUE)
+            .reduce((balls, id) => respot(id, balls, table, poolBall), respotted);
+        const balls = outside.includes(CUE) || settled[CUE].motion === "pocketed"
+            ? { ...settled, [CUE]: resting(freeHeadSpot(settled, table)) }
+            : settled;
         update({
             game: verdict.game,
             balls,
