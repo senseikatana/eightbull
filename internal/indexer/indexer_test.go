@@ -2,6 +2,8 @@ package indexer
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -19,9 +21,10 @@ const (
 )
 
 type fakeSource struct {
-	head  uint64
-	logs  []rpc.Transfer
-	calls []blockRange
+	head      uint64
+	logs      []rpc.Transfer
+	calls     []blockRange
+	verifyErr map[string]error
 }
 
 type blockRange struct {
@@ -40,6 +43,33 @@ func (f *fakeSource) GetLogs(_ context.Context, fromBlock, toBlock uint64, _, _ 
 		}
 	}
 	return out, nil
+}
+
+// VerifyTransfer simula el receipt on-chain: devuelve el log si no hay error configurado.
+func (f *fakeSource) VerifyTransfer(_ context.Context, txHash, _, _ string) (rpc.Transfer, error) {
+	if err := f.verifyErr[txHash]; err != nil {
+		return rpc.Transfer{}, err
+	}
+	for _, log := range f.logs {
+		if log.TxHash == txHash {
+			return log, nil
+		}
+	}
+	return rpc.Transfer{}, fmt.Errorf("%w: sin receipt", rpc.ErrRejected)
+}
+
+// cursorFailStore falla una vez al avanzar el cursor, después de que el evento ya se aplicó.
+type cursorFailStore struct {
+	*store.Memory
+	failNext bool
+}
+
+func (s *cursorFailStore) SetCursor(ctx context.Context, block uint64) error {
+	if s.failNext {
+		s.failNext = false
+		return errors.New("disk full")
+	}
+	return s.Memory.SetCursor(ctx, block)
 }
 
 func newRunner(t *testing.T, source *fakeSource) (*Runner, *store.Memory, time.Time) {
@@ -184,5 +214,159 @@ func TestChunksBlockRange(t *testing.T) {
 		if call.to-call.from+1 > 10 {
 			t.Fatalf("rango demasiado grande: %+v", call)
 		}
+	}
+}
+
+func TestWALRecoversAfterCursorFailure(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)
+	source := &fakeSource{head: 100}
+	runner, m, _ := newRunner(t, source)
+	intent := createIntent(t, m, now)
+	source.logs = []rpc.Transfer{transfer(89, "0xaaa", intent.AmountMicroUSDC)}
+	failing := &cursorFailStore{Memory: m, failNext: true}
+	runner.Store = failing
+	runner.MaxBlockRange = 1_000
+	ctx := context.Background()
+
+	if err := runner.Sync(ctx); err == nil {
+		t.Fatal("Sync debe fallar cuando el cursor no se puede avanzar")
+	}
+	pending, err := m.PendingScans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("pending = %d, want 1 (el rango debe quedar en el WAL)", len(pending))
+	}
+	if _, err := m.GetEvent(ctx, "0xaaa"); err != nil {
+		t.Fatalf("el evento ya aplicado debe persistir: %v", err)
+	}
+
+	if err := runner.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pending, err = m.PendingScans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending = %d tras recuperar, want 0", len(pending))
+	}
+	cursor, err := m.GetCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursor != 89 {
+		t.Fatalf("cursor = %d, want 89", cursor)
+	}
+	bracket, err := m.ListBracket(ctx, intent.TournamentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bracket) != 1 {
+		t.Fatalf("bracket = %d, want 1 (la reejecución no duplica inscripciones)", len(bracket))
+	}
+}
+
+func TestWALPendingScanWaitsForConfirmations(t *testing.T) {
+	t.Parallel()
+
+	source := &fakeSource{head: 100}
+	runner, m, _ := newRunner(t, source)
+	ctx := context.Background()
+	if _, err := m.BeginScan(ctx, 1, 95); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runner.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.calls) != 0 {
+		t.Fatalf("GetLogs calls = %d, want 0 mientras el rango pendiente no es seguro", len(source.calls))
+	}
+
+	source.head = 106
+	if err := runner.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(source.calls) == 0 || source.calls[0] != (blockRange{from: 1, to: 10}) {
+		t.Fatalf("primer rango = %+v, want {1 10}: el pendiente debe reejecutarse antes del avance", source.calls)
+	}
+	pending, err := m.PendingScans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending = %d, want 0", len(pending))
+	}
+}
+
+func TestRejectedTransferIsSkipped(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)
+	source := &fakeSource{
+		head:      100,
+		verifyErr: map[string]error{"0xaaa": fmt.Errorf("%w: revertida", rpc.ErrRejected)},
+	}
+	runner, m, _ := newRunner(t, source)
+	intent := createIntent(t, m, now)
+	source.logs = []rpc.Transfer{transfer(89, "0xaaa", intent.AmountMicroUSDC)}
+	ctx := context.Background()
+
+	if err := runner.Sync(ctx); err != nil {
+		t.Fatalf("un rechazo definitivo no debe detener el indexer: %v", err)
+	}
+	if _, err := m.GetEvent(ctx, "0xaaa"); err == nil {
+		t.Fatal("el pago rechazado por verificación no debe persistirse")
+	}
+	cursor, err := m.GetCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursor != 89 {
+		t.Fatalf("cursor = %d, want 89", cursor)
+	}
+}
+
+func TestTransientVerifyErrorKeepsScanPending(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)
+	source := &fakeSource{
+		head:      100,
+		verifyErr: map[string]error{"0xaaa": errors.New("timeout")},
+	}
+	runner, m, _ := newRunner(t, source)
+	intent := createIntent(t, m, now)
+	source.logs = []rpc.Transfer{transfer(89, "0xaaa", intent.AmountMicroUSDC)}
+	ctx := context.Background()
+
+	if err := runner.Sync(ctx); err == nil {
+		t.Fatal("un error transitorio debe abortar el rango")
+	}
+	cursor, err := m.GetCursor(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cursor != 80 {
+		t.Fatalf("cursor = %d, want 80: los rangos anteriores al fallido sí se completaron", cursor)
+	}
+	pending, err := m.PendingScans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("pending = %d, want 1", len(pending))
+	}
+
+	delete(source.verifyErr, "0xaaa")
+	if err := runner.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.GetEvent(ctx, "0xaaa"); err != nil {
+		t.Fatalf("el evento debe confirmarse tras el reintento: %v", err)
 	}
 }

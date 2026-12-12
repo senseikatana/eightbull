@@ -87,7 +87,10 @@ func runServe(ctx context.Context, logger *slog.Logger) error {
 		if err := cfg.ValidateIndexer(); err != nil {
 			return fmt.Errorf("indexer config: %w", err)
 		}
-		runner := newRunner(cfg, st, logger)
+		runner, err := newRunner(cfg, st, logger)
+		if err != nil {
+			return err
+		}
 		indexerResult := make(chan error, 1)
 		indexerErr = indexerResult
 		go func() {
@@ -150,7 +153,10 @@ func runIndex(ctx context.Context, logger *slog.Logger) error {
 	}
 	defer st.Close()
 
-	runner := newRunner(cfg, st, logger)
+	runner, err := newRunner(cfg, st, logger)
+	if err != nil {
+		return err
+	}
 	return runner.Run(ctx)
 }
 
@@ -205,11 +211,18 @@ func openStore(ctx context.Context, cfg config.Config, logger *slog.Logger) (sto
 	return store.NewMemoryDemo(time.Now().UTC()), nil
 }
 
-func newRunner(cfg config.Config, st store.Store, logger *slog.Logger) *indexer.Runner {
-	client := rpc.New(cfg.BaseHTTPURL, cfg.BaseWSURL)
+func newRunner(cfg config.Config, st store.Store, logger *slog.Logger) (*indexer.Runner, error) {
+	engine, err := rpc.NewEngine(rpc.EngineConfig{
+		ChainID:  cfg.ChainID,
+		HTTPURLs: append([]string{cfg.BaseHTTPURL}, cfg.BaseHTTPFallbackURLs...),
+		WSURL:    cfg.BaseWSURL,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("rpc engine: %w", err)
+	}
 	runner := &indexer.Runner{
 		Store:                 st,
-		Source:                client,
+		Source:                engine,
 		Token:                 cfg.USDCAddress,
 		Treasury:              cfg.TreasuryAddress,
 		RequiredConfirmations: cfg.RequiredConfirmations,
@@ -218,9 +231,9 @@ func newRunner(cfg config.Config, st store.Store, logger *slog.Logger) *indexer.
 		Logger:                logger,
 	}
 	if cfg.RPCTransport == "ws" {
-		runner.Hints = client
+		runner.Hints = engine
 	}
-	return runner
+	return runner, nil
 }
 
 func newLogger() *slog.Logger {
@@ -248,7 +261,7 @@ Uso:
   eightbull-core version    versión y commit de build
 
 Variables principales:
-  DATABASE_URL, CHAIN_ID, BASE_HTTP_URL, BASE_WS_URL, USDC_ADDRESS,
+  DATABASE_URL, CHAIN_ID, BASE_HTTP_URL, BASE_HTTP_FALLBACK_URLS, BASE_WS_URL, USDC_ADDRESS,
   TREASURY_ADDRESS, REQUIRED_CONFIRMATIONS, RPC_TRANSPORT, ENABLE_INDEXER,
   MCP_HTTP_ENABLED, CORS_ALLOWED_ORIGINS.
 

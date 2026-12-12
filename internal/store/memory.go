@@ -28,7 +28,13 @@ type Memory struct {
 	payouts       map[string]domain.PrizePayout
 	fiatPayments  map[string]domain.FiatPayment
 	cursor        uint64
+	scans         []memoryScan
 	now           func() time.Time
+}
+
+type memoryScan struct {
+	intent ScanIntent
+	done   bool
 }
 
 func NewMemory(tournaments []domain.Tournament) *Memory {
@@ -1005,6 +1011,48 @@ func (m *Memory) SetCursor(ctx context.Context, block uint64) error {
 	defer m.mu.Unlock()
 	m.cursor = block
 	return nil
+}
+
+func (m *Memory) BeginScan(ctx context.Context, fromBlock, toBlock uint64) (uint64, error) {
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	if toBlock < fromBlock {
+		return 0, fmt.Errorf("%w: rango de escaneo", ErrInvalid)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id := uint64(len(m.scans) + 1)
+	m.scans = append(m.scans, memoryScan{intent: ScanIntent{ID: id, FromBlock: fromBlock, ToBlock: toBlock}})
+	return id, nil
+}
+
+func (m *Memory) CompleteScan(ctx context.Context, id uint64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if id == 0 || id > uint64(len(m.scans)) {
+		return ErrNotFound
+	}
+	m.scans[id-1].done = true
+	return nil
+}
+
+func (m *Memory) PendingScans(ctx context.Context) ([]ScanIntent, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]ScanIntent, 0)
+	for _, scan := range m.scans {
+		if !scan.done {
+			out = append(out, scan.intent)
+		}
+	}
+	return out, nil
 }
 
 func (m *Memory) rejectLocked(event domain.ChainEvent, intent domain.PaymentIntent, reason string, inserted bool) (domain.Confirmation, error) {

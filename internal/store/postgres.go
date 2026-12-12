@@ -1631,6 +1631,60 @@ func (p *Postgres) SetCursor(ctx context.Context, block uint64) error {
 	return err
 }
 
+func (p *Postgres) BeginScan(ctx context.Context, fromBlock, toBlock uint64) (uint64, error) {
+	if toBlock < fromBlock {
+		return 0, fmt.Errorf("%w: rango de escaneo", ErrInvalid)
+	}
+	var id int64
+	if err := p.pool.QueryRow(ctx, `
+		INSERT INTO indexer_wal (from_block, to_block, status, created_at)
+		VALUES ($1, $2, 'pending', $3)
+		RETURNING id`,
+		int64(fromBlock), int64(toBlock), p.now().UTC(),
+	).Scan(&id); err != nil {
+		return 0, err
+	}
+	return uint64(id), nil
+}
+
+func (p *Postgres) CompleteScan(ctx context.Context, id uint64) error {
+	tag, err := p.pool.Exec(ctx, `
+		UPDATE indexer_wal
+		SET status = 'done', completed_at = COALESCE(completed_at, $2)
+		WHERE id = $1`,
+		int64(id), p.now().UTC(),
+	)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) PendingScans(ctx context.Context) ([]ScanIntent, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT id, from_block, to_block
+		FROM indexer_wal
+		WHERE status = 'pending'
+		ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]ScanIntent, 0)
+	for rows.Next() {
+		var id, from, to int64
+		if err := rows.Scan(&id, &from, &to); err != nil {
+			return nil, err
+		}
+		out = append(out, ScanIntent{ID: uint64(id), FromBlock: uint64(from), ToBlock: uint64(to)})
+	}
+	return out, rows.Err()
+}
+
 const eventSelect = `
 	SELECT tx_hash, log_index, from_address, to_address, token_address, amount_micro_usdc,
 	       block_number, block_hash, confirmations, status, match_status, intent_id::text,

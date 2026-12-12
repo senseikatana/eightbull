@@ -151,6 +151,34 @@ tarjeta cuando hay precio fiat (`cardPriceCents`/`priceCents > 0`) y Stripe est�
 - Limitación conocida: un reorg más profundo que `REQUIRED_CONFIRMATIONS` requiere reconciliación
   manual. La tool `audit_reorg_confirmations` ayuda a detectarlo, pero no lo revierte.
 
+## RPC engine y WAL del indexer
+
+Todo acceso a Base pasa por `internal/rpc.Engine` (invariante 18). Solo expone lectura:
+`eth_chainId`, `eth_blockNumber`, `eth_getLogs`, `eth_getTransactionReceipt` y
+`eth_getBlockByNumber`. Cualquier otro método (envío, firma) devuelve `ErrMethodNotAllowed` antes de
+salir a la red.
+
+- **Failover:** los endpoints HTTP se ordenan por salud. Un fallo pone el endpoint en cooldown
+  (`30s` por defecto) y la lectura pasa al siguiente. Hay `MaxAttempts` intentos por llamada.
+- **Cadena:** cada endpoint responde `eth_chainId` antes de usarse. Si no coincide con `CHAIN_ID`
+  queda deshabilitado; nunca se usa para leer.
+- **WebSocket:** solo despierta al indexer. Sus mensajes no se confían: los datos siempre se releen
+  por HTTP.
+
+Verificación antes de acreditar (`Engine.VerifyTransfer`): receipt con status `1`, exactamente una
+transferencia del token en la transacción, destino igual a la tesorería, y bloque del receipt igual
+al bloque canónico. Un rechazo definitivo (`ErrRejected`) descarta el evento. Un error de red se
+reintenta y no avanza el cursor.
+
+WAL (`indexer_wal`, migración `0005`): para cada rango se persiste la intención `pending` antes de
+consultar el RPC. El orden es: `BeginScan` → aplicar eventos con `ConfirmEvent` → `SetCursor` →
+`CompleteScan`. Si el proceso cae en medio, el siguiente `Sync` reejecuta los rangos `pending` antes
+de avanzar. Como `ConfirmEvent` es idempotente por `tx_hash`, la repetición no duplica nada. El RPC y
+la base no comparten transacción: el boundary es *at-least-once* con aplicación idempotente.
+
+Los rangos se trocean con `MaxBlockRange` tanto en los escaneos nuevos como en los recuperados.
+`BASE_HTTP_FALLBACK_URLS` añade endpoints de respaldo separados por comas.
+
 ## Esquema PostgreSQL
 
 | Tabla | Responsabilidad |
@@ -164,6 +192,7 @@ tarjeta cuando hay precio fiat (`cardPriceCents`/`priceCents > 0`) y Stripe est�
 | `wallet_subscriptions` | Tier de suscripción de club, con `tx_hash` o `fiat_payment_id`. |
 | `prize_payouts` | Propuestas de premio; `sent` exige operación multisig externa. |
 | `indexer_state` | Cursor de bloques procesados. |
+| `indexer_wal` | Intenciones de escaneo de rangos (`pending`/`done`) para recuperarse tras un fallo. |
 | `schema_migrations` | Versiones aplicadas por el migrator. |
 
 Migraciones en `db/migrations/*.sql`, embebidas con `//go:embed`. Seed demo en

@@ -53,6 +53,14 @@ type UpdateFiatCheckoutParams struct {
 	URL       string
 }
 
+// ScanIntent es una intención persistida de escanear un rango de bloques (WAL del indexer). Se crea
+// antes de consultar el RPC y se completa cuando el rango está aplicado y el cursor avanzado.
+type ScanIntent struct {
+	ID        uint64
+	FromBlock uint64
+	ToBlock   uint64
+}
+
 // Store es la frontera de persistencia. Las escrituras de negocio ocurren en ConfirmEvent,
 // que debe ser atómica e idempotente por tx_hash.
 type Store interface {
@@ -86,4 +94,8 @@ type Store interface {
 
 	GetCursor(ctx context.Context) (uint64, error)
 	SetCursor(ctx context.Context, block uint64) error
+
+	BeginScan(ctx context.Context, fromBlock, toBlock uint64) (uint64, error)
+	CompleteScan(ctx context.Context, id uint64) error
+	PendingScans(ctx context.Context) ([]ScanIntent, error)
 }

@@ -78,6 +78,9 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	if c.httpURL == "" {
 		return errors.New("rpc: http url is empty")
 	}
+	if !allowedMethod(method) {
+		return fmt.Errorf("%w: %s", ErrMethodNotAllowed, method)
+	}
 	payload, err := json.Marshal(rpcRequest{
 		JSONRPC: "2.0",
 		ID:      c.nextID.Add(1),
@@ -124,15 +127,25 @@ func (c *Client) call(ctx context.Context, method string, params any, result any
 	return nil
 }
 
+type callFunc func(ctx context.Context, method string, params any, result any) error
+
 func (c *Client) Head(ctx context.Context) (uint64, error) {
+	return head(ctx, c.call)
+}
+
+func head(ctx context.Context, call callFunc) (uint64, error) {
 	var raw string
-	if err := c.call(ctx, "eth_blockNumber", []any{}, &raw); err != nil {
+	if err := call(ctx, "eth_blockNumber", []any{}, &raw); err != nil {
 		return 0, err
 	}
 	return parseHexUint64(raw)
 }
 
 func (c *Client) GetLogs(ctx context.Context, fromBlock, toBlock uint64, token, treasury string) ([]Transfer, error) {
+	return getLogs(ctx, c.call, fromBlock, toBlock, token, treasury)
+}
+
+func getLogs(ctx context.Context, call callFunc, fromBlock, toBlock uint64, token, treasury string) ([]Transfer, error) {
 	normalizedToken, err := ethaddr.Normalize(token)
 	if err != nil {
 		return nil, fmt.Errorf("rpc: token: %w", err)
@@ -153,7 +166,7 @@ func (c *Client) GetLogs(ctx context.Context, fromBlock, toBlock uint64, token, 
 	}
 
 	var logs []logEntry
-	if err := c.call(ctx, "eth_getLogs", []any{filter}, &logs); err != nil {
+	if err := call(ctx, "eth_getLogs", []any{filter}, &logs); err != nil {
 		return nil, err
 	}
 

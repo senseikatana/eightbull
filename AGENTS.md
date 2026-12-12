@@ -76,6 +76,34 @@ Nx/Turborepo: directorios planos y scripts explícitos.
     `STRIPE_WEBHOOK_SECRET`, tolerancia de 5 minutos) y es el único camino que marca un
     `fiat_payment` como `paid`. La API de creación de checkout solo reserva el importe; no cobra.
     Sin `STRIPE_SECRET_KEY` y `STRIPE_WEBHOOK_SECRET` la UI oculta el pago con tarjeta.
+16. **Frontera de firma.** Solo Reown AppKit (wagmi, en cliente) firma. El backend, el indexer, el
+    MCP, el bot de Telegram, la mesa 3D y los scripts **nunca** contienen lógica de firma crypto:
+    prohibido guardar claves privadas, seeds o mnemonics; usar `eth_sign*`, `eth_sendTransaction`,
+    `eth_sendRawTransaction`; construir o firmar transacciones (RLP, EIP-1559) o mensajes de pago
+    (EIP-712); y usar librerías de firma (`viem` `signTransaction`, wallets de `ethers`) en servidor.
+    Si una tarea parece necesitar firmar en servidor, se para y se pregunta.
+17. **Verificación on-chain antes de acreditar.** Un pago se acredita solo cuando el RPC de **Base**
+    (L2, no Ethereum L1) confirma que la wallet del intent envió USDC a la tesorería: log `Transfer`
+    del token, `from` = wallet del intent, `to` = tesorería, importe exacto, receipt con status `1`,
+    una única transferencia USDC en la transacción, `blockHash` del receipt igual al bloque canónico
+    y `confirmations >= REQUIRED_CONFIRMATIONS`. Lo que diga el cliente (hash, "firma completada",
+    capturas, webhooks de terceros para pagos cripto) nunca es prueba.
+18. **RPC engine como única puerta a la cadena.** Todo acceso a Base pasa por `internal/rpc`
+    (`Engine`): varios endpoints con failover, timeouts, reintentos con backoff y cooldown por
+    endpoint. Cada endpoint debe responder `eth_chainId == CHAIN_ID` antes de usarse; un endpoint de
+    otra cadena se rechaza. Solo se permiten métodos de lectura de una allowlist
+    (`eth_chainId`, `eth_blockNumber`, `eth_getLogs`, `eth_getTransactionReceipt`,
+    `eth_getBlockByNumber`, `eth_subscribe` de logs); cualquier otro método devuelve error antes de
+    salir a la red. Ningún paquete llama al RPC sin pasar por el engine.
+19. **WAL del indexer.** Antes de consultar el RPC por un rango de bloques se persiste una intención
+    en `indexer_wal` (`pending`). Tras aplicar los eventos, avanzar el cursor y marcar la intención
+    `done`. Al arrancar se reejecutan las intenciones `pending`. La base de datos y el RPC no
+    comparten transacción: el boundary es *at-least-once* con aplicación idempotente por `tx_hash`.
+    Ningún evento entra en la base sin pasar por `ConfirmEvent`.
+20. **Bot de Telegram ("Boinkers") y web3.** El bot no firma, no custodia y no guarda claves. Solo
+    enlaza a la web o a una Mini App donde Reown firma. Su confirmación de pago llega por el mismo
+    camino verificado de la invariante 17. Pendiente de especificación: nombre oficial, comandos,
+    si es Mini App o bot de chat, y el alcance de "web3.0" (ver `docs/roadmap.md`).
 
 ## Comandos canónicos
 
@@ -89,6 +117,9 @@ Nx/Turborepo: directorios planos y scripts explícitos.
 | Gate de verificación | `./scripts/verify.sh` (format → lint → typecheck → test → build) |
 | Todos los tests Go | `go test ./...` |
 | Un solo test | `go test ./internal/indexer -run TestIdempotency` |
+| Engine RPC (failover, chainId, allowlist, verificación) | `go test ./internal/rpc -run TestEngine` |
+| WAL y recuperación del indexer | `go test ./internal/indexer -run 'TestWAL\|TestRejected\|TestTransient'` |
+| Integración Postgres (WAL, pagos) | `EIGHTBULL_TEST_DATABASE_URL=postgres://…/eightbull_test go test ./internal/store -run Integration` |
 | Release + checksum | `./scripts/Assembly-strict.sh` |
 | Webhook Stripe en local | `stripe listen --forward-to localhost:8080/v1/stripe/webhook` |
 
@@ -110,12 +141,15 @@ esos nombres. El frontend usa Bun 1.4+ y `bun.lock`; no se commitea `node_module
 1. El jugador conecta su wallet con Reown AppKit y pide un payment intent para un torneo.
 2. La API devuelve un importe exacto en micro-USDC (entry fee + salt) y la tesorería.
 3. El jugador firma en cliente una transferencia ERC-20 USDC a la tesorería.
-4. El RPC engine sigue los logs `Transfer` a través de `proxyd` (WebSocket para latencia + HTTP
-   `eth_getLogs` para catch-up) y emite eventos normalizados
+4. El RPC engine (`internal/rpc`) sigue los logs `Transfer` de USDC hacia la tesorería: HTTP
+   `eth_getLogs` es la fuente de verdad y el WebSocket solo despierta al indexer. Antes de acreditar,
+   verifica el receipt y el bloque canónico (invariante 17). Emite eventos normalizados
    `{txHash, from, to, amount, token, blockNumber, confirmations}` sin lógica de negocio.
-5. El indexer espera `N` confirmaciones, inserta el evento con `tx_hash` `UNIQUE` y, si el pago
-   coincide con un payment intent abierto, crea la inscripción o activa la suscripción. Reintentos
-   y reorgs no duplican filas, inscripciones ni periodos.
+5. El indexer persiste la intención del rango en `indexer_wal` antes de consultar el RPC, espera `N`
+   confirmaciones, inserta el evento con `tx_hash` `UNIQUE` y, si el pago coincide con un payment
+   intent abierto, crea la inscripción o activa la suscripción. Avanza el cursor y completa la
+   intención. Tras un fallo, al arrancar reejecuta los rangos pendientes. Reintentos y reorgs no
+   duplican filas, inscripciones ni periodos.
 6. El servicio expone estado por HTTP y MCP (torneos, brackets, tier, escrow, política 80/15/5).
 7. El launcher del juego emitirá un JWT solo si el `txHash` está confirmado; el binario lo valida
    local. Esto queda fuera del MVP inicial.
@@ -138,3 +172,8 @@ esos nombres. El frontend usa Bun 1.4+ y `bun.lock`; no se commitea `node_module
   `GOPATH=$HOME/go GOMODCACHE=$HOME/go/pkg/mod`.
 - Base Sepolia se usa por defecto. No pongas una tesorería de mainnet en `.env` de desarrollo ni
   pegues claves privadas en el repositorio.
+- Los tests de integración escriben en la base que indiques. Usa una base dedicada
+  (`eightbull_test` en el contenedor local) y nunca la de desarrollo: crea la base con
+  `docker exec eightbull-postgres psql -U eightbull -d eightbull -c 'CREATE DATABASE eightbull_test;'`.
+- La cadena es Base (L2). Los endpoints de Ethereum L1 no sirven para USDC de Base ni para
+  `CHAIN_ID`; el engine los rechaza por `eth_chainId`.

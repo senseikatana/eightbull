@@ -28,6 +28,7 @@ type Config struct {
 	ChainID               int64
 	BaseHTTPURL           string
 	BaseWSURL             string
+	BaseHTTPFallbackURLs  []string
 	USDCAddress           string
 	TreasuryAddress       string
 	RequiredConfirmations uint64
@@ -68,6 +69,7 @@ func Load() (Config, error) {
 		ChainID:               chainID,
 		BaseHTTPURL:           strings.TrimSpace(os.Getenv("BASE_HTTP_URL")),
 		BaseWSURL:             strings.TrimSpace(os.Getenv("BASE_WS_URL")),
+		BaseHTTPFallbackURLs:  splitCSV(os.Getenv("BASE_HTTP_FALLBACK_URLS")),
 		USDCAddress:           strings.TrimSpace(os.Getenv("USDC_ADDRESS")),
 		TreasuryAddress:       strings.TrimSpace(os.Getenv("TREASURY_ADDRESS")),
 		RequiredConfirmations: 12,
